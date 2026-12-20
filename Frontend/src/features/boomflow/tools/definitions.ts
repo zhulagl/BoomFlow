@@ -128,6 +128,27 @@ export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
       }))
   }),
   defineTool({
+    id: "text-block",
+    title: "Text Block Table",
+    titleKey: "constants:tools.textBlock.title",
+    keyword: "Text Block · Template · Import",
+    keywordKey: "constants:tools.textBlock.keyword",
+    description:
+      "Edit, save and share standard Text Block tables, preview the diff against the current board, and apply updates in place or append missing blocks in one click.",
+    descriptionKey: "constants:tools.textBlock.description",
+    tags: ["management", "automation", "import"],
+    category: "allegro",
+    workflowGroup: "setup",
+    searchAliases: "text block txt blk 字符块 文字块 文本表 字块 丝印 表格",
+    icon: { lucide: "TableProperties", hugeicons: "Table01Icon", remixicon: "RiTableView" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/text-block/text-block-view").then((m) => ({
+        default: m.TextBlockView
+      }))
+  }),
+  defineTool({
     id: "calculator",
     title: "Calculator",
     titleKey: "constants:tools.calculator.title",
@@ -212,6 +233,76 @@ export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
 
   // 4. Silkscreen & Finishing
   defineTool({
+    id: "drawing-number",
+    title: "Drawing Number Silk",
+    titleKey: "constants:tools.drawingNumber.title",
+    keyword: "Drawing No. · Text Block · Top Silk",
+    keywordKey: "constants:tools.drawingNumber.keyword",
+    description:
+      "Derive the drawing number from the active PCB file name, choose a Text Block, and place native text on the top silkscreen by pick or XY, with latest-add undo.",
+    descriptionKey: "constants:tools.drawingNumber.description",
+    tags: ["automation", "graphics"],
+    category: "allegro",
+    workflowGroup: "route",
+    searchAliases: "drawing number dwgno tuhao 图号 丝印 text block v01 vxx",
+    icon: { lucide: "FileText", hugeicons: "TextAlignLeftIcon", remixicon: "RiFileTextLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/drawing-number/drawing-number-view").then((m) => ({
+        default: m.DrawingNumberView
+      }))
+  }),
+  defineTool({
+    id: "xcross",
+    title: "XCross Stackup Templates",
+    titleKey: "constants:tools.xcross.title",
+    keyword: "XCross · Stackup · Impedance",
+    keywordKey: "constants:tools.xcross.keyword",
+    description:
+      "Edit layered XSection stackup and impedance templates, capture from the active board, preview layer and constraint differences, and apply with backup.",
+    descriptionKey: "constants:tools.xcross.description",
+    tags: ["automation", "management"],
+    category: "allegro",
+    workflowGroup: "setup",
+    searchAliases: "xcross stackup impedance xsection 叠层 层叠 阻抗 模板 约束",
+    icon: { lucide: "Layers", hugeicons: "Layers01Icon", remixicon: "RiStackLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/xcross/xcross-view").then((m) => ({
+        default: m.XCrossView
+      }))
+  }),
+  defineTool({
+    id: "constraint-manager",
+    title: "Constraint Manager Templates",
+    titleKey: "constants:tools.constraintManager.title",
+    keyword: "Constraint Manager · Net Class · CSet",
+    keywordKey: "constants:tools.constraintManager.keyword",
+    description:
+      "Edit physical, spacing and electrical CSets, net classes, class-class rules and diff pairs, preview pattern matches and board differences, then apply with backup and rollback snapshot.",
+    descriptionKey: "constants:tools.constraintManager.description",
+    tags: ["automation", "management"],
+    category: "allegro",
+    workflowGroup: "setup",
+    searchAliases:
+      "constraint manager netclass net class cset spacing physical electrical diffpair rules 约束 约束管理器 网络类 间距 规则 模板",
+    icon: {
+      lucide: "SlidersHorizontal",
+      hugeicons: "SlidersHorizontalIcon",
+      remixicon: "RiEqualizerLine"
+    },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/constraint-manager/constraint-manager-view").then(
+        (m) => ({
+          default: m.ConstraintManagerView
+        })
+      )
+  }),
+  defineTool({
     id: "silk",
     title: "Silk Import Tool",
     titleKey: "constants:tools.silk.title",
@@ -293,6 +384,28 @@ export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
     loader: () =>
       import("@/features/boomflow/views/pcb-diff/pcb-diff-view").then((m) => ({
         default: m.PcbDiffView
+      }))
+  }),
+  defineTool({
+    id: "footprint-check",
+    title: "Footprint Check",
+    titleKey: "constants:tools.footprintCheck.title",
+    keyword: "Board · Spec · Overlay · Report",
+    keywordKey: "constants:tools.footprintCheck.keyword",
+    description:
+      "Read-only check of placed footprints on the active Allegro board against recommended land patterns and datasheet screenshots, with reusable spec templates, screenshot overlay calibration, manual records and JSON/Markdown reports.",
+    descriptionKey: "constants:tools.footprintCheck.description",
+    tags: ["management", "manufacturing", "automation"],
+    category: "allegro",
+    workflowGroup: "qa_output",
+    searchAliases:
+      "footprint check fpc fc pad land pattern recommended datasheet overlay 封装检查 封装核对 焊盘 规格书 叠图 推荐焊盘 模板 报告",
+    icon: { lucide: "Ruler", hugeicons: "RulerIcon", remixicon: "RiRulerLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/footprint-check/footprint-check-view").then((m) => ({
+        default: m.FootprintCheckView
       }))
   }),
   defineTool({

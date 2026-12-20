@@ -1,0 +1,147 @@
+{
+  "header": {
+    "title": "Drawing Number Silk",
+    "refreshBoard": "Refresh Board",
+    "undo": "Undo Last Add"
+  },
+  "status": {
+    "bridgeUnavailable": "Allegro bridge is unavailable; connect to a running Allegro instance to read the active board and place drawing number silkscreen.",
+    "loading": "Reading the active board...",
+    "summary": "{{design}} · {{state}} · {{units}} (accuracy {{accuracy}})",
+    "saved": "Saved on disk",
+    "unsaved": "Unsaved / unnamed",
+    "badgeDisconnected": "Allegro disconnected",
+    "badgeLoading": "Reading board...",
+    "badgeUnavailable": "Board state unavailable",
+    "badgeReady": "Board ready",
+    "bridgeTitle": "Allegro bridge required",
+    "errorTitle": "Failed to read the active board"
+  },
+  "place": {
+    "title": "Place Drawing Number",
+    "description": "Extract the drawing number from the active PCB file name (editable), then place native Text with a Text Block on the top silkscreen.",
+    "layerBadge": "BOARD GEOMETRY / SILKSCREEN_TOP",
+    "unsavedTitle": "The active board is unsaved or unnamed",
+    "unsavedDescription": "If no drawing number can be derived from the file name, enter it manually and continue; saving the design first is recommended.",
+    "noLayerTitle": "Target layer unavailable",
+    "noLayerDescription": "BOARD GEOMETRY/SILKSCREEN_TOP does not exist in the active design, so drawing number silkscreen cannot be placed.",
+    "readonlyTitle": "The active design is read-only",
+    "readonlyDescription": "Text cannot be written into a read-only design. Clear read-only or save a copy first.",
+    "errorTitle": "Placement failed"
+  },
+  "drawingNumber": {
+    "label": "Drawing Number Text",
+    "placeholder": "e.g. IM500-MAIN-PCB-V01",
+    "reset": "Reset from File Name",
+    "required": "Enter drawing number text.",
+    "tooLong": "Drawing number text is limited to {{max}} characters.",
+    "invalidChars": "Drawing number text supports single-line ASCII letters, digits and symbols only; Chinese or control characters are not supported.",
+    "derivedHint": "Source file: {{file}} · Extracted through the last Vxx token; still editable.",
+    "fallbackHint": "Source file: {{file}} · No matching Vxx token was found, so the full extension-less file name is used; still editable.",
+    "fileHint": "Open a design in Allegro to derive the drawing number from its file name automatically."
+  },
+  "block": {
+    "label": "Text Block",
+    "placeholder": "Select a Text Block on the active board",
+    "option": "#{{id}} · {{name}} · pen width {{photoWidth}} mil",
+    "unnamed": "Unnamed",
+    "summary": "Block #{{id}} · width {{width}} · height {{height}} · pen width {{photoWidth}} mil",
+    "photoLowBadge": "Pen width below {{min}} mil",
+    "photoOkBadge": "Pen width ≥ {{min}} mil",
+    "emptyTitle": "No Text Blocks on the active board",
+    "emptyDescription": "Define Text Blocks on the board before placing the drawing number. Open Text Block Table to import a table in one click.",
+    "openTextBlock": "Open Text Block Table",
+    "manageTextBlock": "Manage Text Block Table",
+    "photoWarningTitle": "Design QA silkscreen pen width notice",
+    "photoWarningDescription": "The selected Text Block photoWidth is {{width}} mil, below the default minimum of {{min}} mil. Design QA will report a silkscreen pen width failure (placement is not blocked).",
+    "help": "Every click on Add to Silkscreen creates a new text object; existing drawing numbers are neither detected nor overwritten."
+  },
+  "position": {
+    "label": "Position Mode",
+    "pick": "Pick in Allegro",
+    "xy": "Enter X / Y (mm)",
+    "pickHint": "After clicking Add, click the placement point on the Allegro canvas; press Esc to cancel.",
+    "xyHint": "Place directly at the design coordinates (mm) on the top silkscreen.",
+    "xLabel": "X (mm)",
+    "yLabel": "Y (mm)",
+    "coordinateInvalid": "Enter a valid finite number."
+  },
+  "rotation": {
+    "label": "Rotation (°)",
+    "invalid": "Rotation must be a valid number.",
+    "description": "Defaults to 0°; enter any angle as needed."
+  },
+  "justify": {
+    "label": "Justification",
+    "left": "Left",
+    "center": "Center",
+    "right": "Right",
+    "description": "Defaults to left; text is always placed on the top silkscreen without mirroring."
+  },
+  "footer": {
+    "ready": "Ready: every add creates a new native text object and the latest add can be undone.",
+    "bridgeHint": "Connect to a running Allegro instance to place drawing number silkscreen.",
+    "place": "Add to Silkscreen",
+    "placing": "Placing..."
+  },
+  "statusCard": {
+    "title": "Board & Placement Results",
+    "description": "Inspect the drawing number source, the latest placement result and the undo entry."
+  },
+  "context": {
+    "sectionTitle": "Active Design",
+    "design": "Design Name",
+    "file": "File Name",
+    "number": "Derived Drawing Number",
+    "layer": "Target Layer",
+    "units": "Design Units & Block Count",
+    "unitsValue": "{{units}} (accuracy {{accuracy}}) · {{blocks}} Text Block(s)"
+  },
+  "result": {
+    "sectionTitle": "Last Placement",
+    "text": "Text",
+    "block": "Text Block",
+    "blockValue": "#{{id}} · {{name}}",
+    "position": "Position",
+    "positionValue": "X {{xMil}} mil / {{xMm}} mm · Y {{yMil}} mil / {{yMm}} mm",
+    "options": "Options",
+    "optionsValue": "Rotation {{rotation}}° · Justify {{justify}} · Pen width {{photoWidth}} mil",
+    "group": "BoomFlow Group",
+    "repeatHint": "Clicking Add to Silkscreen again creates another new drawing number text.",
+    "empty": "No drawing number silkscreen has been placed by this tool yet."
+  },
+  "undo": {
+    "sectionTitle": "Undo Last Add",
+    "available": "The latest placement can be undone",
+    "unavailable": "Nothing to undo",
+    "description": "Deletes only the latest text added by this tool and tagged with BOOMFLOW_DWGNO; earlier placements and manual text are untouched.",
+    "lastTitle": "Last Undo",
+    "lastValue": "Deleted {{deleted}} text object(s) on design {{design}}."
+  },
+  "notes": {
+    "title": "Notes",
+    "repeat": "Every add creates a new drawing number text; existing text is never detected, skipped or overwritten.",
+    "undo": "Undo targets only the latest text added by this tool; it is not native Allegro Undo.",
+    "layer": "Placed only on BOARD GEOMETRY/SILKSCREEN_TOP without mirroring; Chinese text is not supported.",
+    "width": "Design QA checks silkscreen pen width using the Text Block photoWidth (default minimum {{min}} mil).",
+    "manual": "Unsaved or unnamed boards allow entering the drawing number manually and placing it."
+  },
+  "tabs": {
+    "place": "Placement",
+    "status": "Status & Results"
+  },
+  "confirm": {
+    "undoTitle": "Undo the last drawing number silkscreen?",
+    "undoDescription": "Deletes the latest text added by this tool and tagged with BOOMFLOW_DWGNO, and disbands its group; earlier placements and manual text are not affected.",
+    "cancel": "Cancel",
+    "undoAction": "Undo"
+  },
+  "toast": {
+    "contextRefreshed": "Drawing number board state refreshed.",
+    "contextFailed": "Failed to read drawing number board state",
+    "placed": "Added drawing number silkscreen: {{text}} (Text Block #{{block}}).",
+    "placeFailed": "Failed to add drawing number silkscreen",
+    "undone": "Undid the last add; deleted {{count}} text object(s).",
+    "undoFailed": "Failed to undo drawing number silkscreen"
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "header": {
+    "title": "图号丝印",
+    "refreshBoard": "刷新当前板",
+    "undo": "撤销上次添加"
+  },
+  "status": {
+    "bridgeUnavailable": "Allegro 桥接未连接；连接运行中的 Allegro 后可读取当前板并放置图号丝印。",
+    "loading": "正在读取当前板...",
+    "summary": "{{design}} · {{state}} · {{units}}（精度 {{accuracy}}）",
+    "saved": "已保存到磁盘",
+    "unsaved": "未保存 / 未命名",
+    "badgeDisconnected": "Allegro 未连接",
+    "badgeLoading": "正在读取板...",
+    "badgeUnavailable": "板状态不可用",
+    "badgeReady": "板已读取",
+    "bridgeTitle": "需要 Allegro 桥接",
+    "errorTitle": "读取当前板失败"
+  },
+  "place": {
+    "title": "放置图号丝印",
+    "description": "从当前 PCB 文件名提取图号（可手动修改），用原生 Text + Text Block 放到顶层丝印。",
+    "layerBadge": "BOARD GEOMETRY / SILKSCREEN_TOP",
+    "unsavedTitle": "当前板尚未保存或未命名",
+    "unsavedDescription": "无法从磁盘文件名自动提取图号时，可手工输入图号后继续放置；建议先保存设计。",
+    "noLayerTitle": "目标层不可用",
+    "noLayerDescription": "当前设计不存在 BOARD GEOMETRY/SILKSCREEN_TOP，无法放置图号丝印。",
+    "readonlyTitle": "当前设计为只读",
+    "readonlyDescription": "只读设计无法写入文字，请先解除只读或另存后再试。",
+    "errorTitle": "放置失败"
+  },
+  "drawingNumber": {
+    "label": "图号文字",
+    "placeholder": "例如：IM500-MAIN-PCB-V01",
+    "reset": "恢复文件名图号",
+    "required": "请输入图号文字。",
+    "tooLong": "图号文字最多 {{max}} 个字符。",
+    "invalidChars": "图号文字仅支持单行英文、数字与英文符号，不支持中文或控制字符。",
+    "derivedHint": "来源文件：{{file}} · 已按最后一个 Vxx 截取图号，仍可手动修改。",
+    "fallbackHint": "来源文件：{{file}} · 未找到匹配的 Vxx，已回退为完整去扩展名文件名，可手动修改。",
+    "fileHint": "连接 Allegro 并打开设计后会自动从文件名提取图号。"
+  },
+  "block": {
+    "label": "Text Block",
+    "placeholder": "选择当前板的 Text Block",
+    "option": "#{{id}} · {{name}} · 笔宽 {{photoWidth}} mil",
+    "unnamed": "未命名",
+    "summary": "块 #{{id}} · 宽 {{width}} · 高 {{height}} · 笔宽 {{photoWidth}} mil",
+    "photoLowBadge": "笔宽低于 {{min}} mil",
+    "photoOkBadge": "笔宽 ≥ {{min}} mil",
+    "emptyTitle": "当前板没有 Text Block",
+    "emptyDescription": "放置图号前，需要先在当前板定义 Text Block。可前往「Text Block 表」一键导入。",
+    "openTextBlock": "打开 Text Block 表",
+    "manageTextBlock": "管理 Text Block 表",
+    "photoWarningTitle": "Design QA 丝印笔宽提示",
+    "photoWarningDescription": "当前所选 Text Block 的 photoWidth 为 {{width}} mil，低于默认最小要求 {{min}} mil，Design QA 会报丝印笔宽检查失败（不阻止放置）。",
+    "help": "每次点击「添加到复合丝印」都会新增一份文字，不检测也不覆盖已有图号。"
+  },
+  "position": {
+    "label": "位置方式",
+    "pick": "Allegro 内点选",
+    "xy": "输入 X / Y (mm)",
+    "pickHint": "点击添加后在 Allegro 画布中点击放置位置，Esc 取消。",
+    "xyHint": "直接按设计坐标 (mm) 放置到顶层丝印。",
+    "xLabel": "X (mm)",
+    "yLabel": "Y (mm)",
+    "coordinateInvalid": "请输入有效的有限数字。"
+  },
+  "rotation": {
+    "label": "旋转角 (°)",
+    "invalid": "旋转角必须是有效数字。",
+    "description": "默认 0°，可按设计需要输入任意角度。"
+  },
+  "justify": {
+    "label": "对齐方式",
+    "left": "左对齐",
+    "center": "居中",
+    "right": "右对齐",
+    "description": "默认左对齐；始终放置在顶层丝印，不镜像。"
+  },
+  "footer": {
+    "ready": "准备就绪：每次添加都会生成新的原生文字，可撤销最近一次添加。",
+    "bridgeHint": "连接运行中的 Allegro 后才能放置图号丝印。",
+    "place": "添加到复合丝印",
+    "placing": "正在放置..."
+  },
+  "statusCard": {
+    "title": "当前板与放置结果",
+    "description": "查看图号来源、最近一次放置结果与撤销入口。"
+  },
+  "context": {
+    "sectionTitle": "当前设计",
+    "design": "设计名",
+    "file": "文件名",
+    "number": "解析图号",
+    "layer": "目标图层",
+    "units": "设计单位与块数",
+    "unitsValue": "{{units}}（精度 {{accuracy}}）· {{blocks}} 个 Text Block"
+  },
+  "result": {
+    "sectionTitle": "上次放置结果",
+    "text": "文字内容",
+    "block": "Text Block",
+    "blockValue": "#{{id}} · {{name}}",
+    "position": "放置坐标",
+    "positionValue": "X {{xMil}} mil / {{xMm}} mm · Y {{yMil}} mil / {{yMm}} mm",
+    "options": "参数",
+    "optionsValue": "旋转 {{rotation}}° · 对齐 {{justify}} · 笔宽 {{photoWidth}} mil",
+    "group": "BoomFlow 分组",
+    "repeatHint": "重复点击「添加到复合丝印」会继续新增新的图号文字。",
+    "empty": "尚未通过本工具放置图号丝印。"
+  },
+  "undo": {
+    "sectionTitle": "撤销上次添加",
+    "available": "可撤销最近一次放置",
+    "unavailable": "暂无可撤销的放置",
+    "description": "仅删除最近一次由本工具添加且带有 BOOMFLOW_DWGNO 标记的文字，不影响之前添加或手工文字。",
+    "lastTitle": "上次撤销",
+    "lastValue": "已删除 {{deleted}} 个文字（设计 {{design}}）。"
+  },
+  "notes": {
+    "title": "说明",
+    "repeat": "每次点击添加都会新建一份图号文字，不检测、不跳过、不覆盖旧图号。",
+    "undo": "撤销只针对最近一次由本工具添加的文字，不提供原生 Allegro Undo。",
+    "layer": "仅放置在 BOARD GEOMETRY/SILKSCREEN_TOP，不镜像，不支持中文。",
+    "width": "Design QA 使用 Text Block 的 photoWidth 检查丝印笔宽（默认最小 {{min}} mil）。",
+    "manual": "未保存或未命名板允许手工输入图号继续放置。"
+  },
+  "tabs": {
+    "place": "放置设置",
+    "status": "状态与结果"
+  },
+  "confirm": {
+    "undoTitle": "撤销上次添加的图号丝印？",
+    "undoDescription": "将删除最近一次由本工具添加并带有 BOOMFLOW_DWGNO 标记的文字，并解散对应分组；不会影响更早添加或手工放置的文字。",
+    "cancel": "取消",
+    "undoAction": "确认撤销"
+  },
+  "toast": {
+    "contextRefreshed": "已刷新当前板图号丝印状态。",
+    "contextFailed": "读取当前板图号丝印状态失败",
+    "placed": "已添加图号丝印：{{text}}（Text Block #{{block}}）。",
+    "placeFailed": "添加图号丝印失败",
+    "undone": "已撤销上次添加，删除 {{count}} 个文字。",
+    "undoFailed": "撤销图号丝印失败"
+  }
+}

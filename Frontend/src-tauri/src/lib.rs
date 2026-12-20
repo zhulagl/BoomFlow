@@ -3,13 +3,16 @@ mod bridge;
 mod bridge_events;
 mod capture_hotkey;
 mod commands;
+mod constraint_manager;
 mod custom_skill;
 mod design_qa;
+mod drawing_number;
 mod edif;
 mod env_shortcut;
 mod error;
 mod external_search;
 mod footprint;
+mod footprint_check;
 mod footprint_hub;
 mod ibom;
 mod install;
@@ -25,6 +28,8 @@ mod settings;
 mod silk;
 mod system;
 mod telemetry;
+mod text_block;
+mod xcross;
 #[cfg(all(test, feature = "ts-export"))]
 mod ts_bindings;
 mod util;
@@ -75,8 +80,11 @@ pub fn run() {
         .manage(footprint_hub::FootprintHubState::new())
         .manage(ibom::IbomState::new())
         .manage(design_qa::DesignQaState::new())
+        .manage(footprint_check::FootprintCheckState::new())
         .manage(capture_hotkey::CaptureHotkeyState::new())
         .manage(layer_view::LayerHotkeyState::new())
+        .manage(text_block::TextBlockState::new())
+        .manage(drawing_number::DrawingNumberState::new())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -189,6 +197,38 @@ pub fn run() {
             env_shortcut::env_shortcut_save_raw,
             commands::quick_grids,
             commands::quick_export,
+            text_block::text_block_list_templates,
+            text_block::text_block_get_template,
+            text_block::text_block_save_template,
+            text_block::text_block_delete_template,
+            text_block::text_block_import_template,
+            text_block::text_block_get_current,
+            text_block::text_block_apply,
+            text_block::text_block_undo,
+            drawing_number::drawing_number_get_context,
+            drawing_number::drawing_number_place,
+            drawing_number::drawing_number_undo,
+            xcross::xcross_list_templates,
+            xcross::xcross_get_template,
+            xcross::xcross_save_template,
+            xcross::xcross_delete_template,
+            xcross::xcross_import_template,
+            xcross::xcross_get_current,
+            xcross::xcross_capture_template,
+            xcross::xcross_preview_apply,
+            xcross::xcross_apply,
+            constraint_manager::cm_list_templates,
+            constraint_manager::cm_get_template,
+            constraint_manager::cm_save_template,
+            constraint_manager::cm_delete_template,
+            constraint_manager::cm_import_template,
+            constraint_manager::cm_get_current,
+            constraint_manager::cm_match_patterns,
+            constraint_manager::cm_capture_template,
+            constraint_manager::cm_preview_apply,
+            constraint_manager::cm_apply,
+            constraint_manager::cm_snapshot_info,
+            constraint_manager::cm_rollback,
             quick_export::quick_export_get_context,
             quick_export::quick_export_place_fab_drawing,
             quick_export::quick_export_clear_fab_drawing,
@@ -262,6 +302,18 @@ pub fn run() {
             commands::design_qa_load_waivers,
             commands::design_qa_save_waivers,
             commands::design_qa_export_report,
+            footprint_check::fc_read_board,
+            footprint_check::fc_cancel_board_read,
+            footprint_check::fc_list_templates,
+            footprint_check::fc_get_template,
+            footprint_check::fc_save_template,
+            footprint_check::fc_delete_template,
+            footprint_check::fc_duplicate_template,
+            footprint_check::fc_get_template_image,
+            footprint_check::fc_export_template,
+            footprint_check::fc_import_template,
+            footprint_check::fc_evaluate,
+            footprint_check::fc_export_report,
             layer_view::layer_view_get_context,
             layer_view::layer_view_toggle_layers,
             layer_view::layer_view_apply_film,

@@ -1,6 +1,6 @@
 [package]
 name = "boomflow"
-version = "0.3.17"
+version = "0.3.18"
 description = "BoomFlow on Tauri"
 authors = ["BoomFlow Team"]
 license = ""
@@ -25,7 +25,7 @@ ts-export = ["dep:ts-rs"]
 hex = "0.4"
 hmac = "0.12"
 iana-time-zone = "0.1"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
 log = "0.4"
 rayon = "1.10"
 regex = "1.12"

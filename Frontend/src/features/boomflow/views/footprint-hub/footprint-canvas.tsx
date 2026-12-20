@@ -118,6 +118,7 @@ interface FootprintCanvasProps {
   measureMode: boolean;
   onMeasureModeChange: (on: boolean) => void;
   selectedPinIdx: number | null;
+  highlightRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   onSelectPin: (pin: CompiledPin | null) => void;
   onHoverPin: (pin: CompiledPin | null) => void;
   overlay: OverlayState | null;
@@ -182,6 +183,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       measureMode,
       onMeasureModeChange,
       selectedPinIdx,
+      highlightRect,
       onSelectPin,
       onHoverPin,
       overlay,
@@ -916,6 +918,21 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         if (hoverPinRef.current && hoverPinRef.current !== lockedPin) {
           highlightPin(hoverPinRef.current, true);
         }
+        if (highlightRect) {
+          const [ax, ay] = toScreen(highlightRect.x0, highlightRect.y0);
+          const [bx, by] = toScreen(highlightRect.x1, highlightRect.y1);
+          const rx = Math.min(ax, bx);
+          const ry = Math.min(ay, by);
+          const rw = Math.max(2, Math.abs(bx - ax));
+          const rh = Math.max(2, Math.abs(by - ay));
+          ctx.save();
+          ctx.fillStyle = pal.hoverFill;
+          ctx.fillRect(rx, ry, rw, rh);
+          ctx.strokeStyle = pal.measure;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.restore();
+        }
 
         // Live ghost preview for staged single-item edits (modify / delete pins & texts) + active text draft
         if ((pendingPins && pendingPins.length > 0) || (pendingTexts && pendingTexts.length > 0) || liveTextDraft) {
@@ -1488,6 +1505,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       layerVis,
       showPinNum,
       selectedPinIdx,
+      highlightRect,
       calibration,
       measureMode,
       measurements,

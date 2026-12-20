@@ -80,6 +80,11 @@
       "keyword": "General · Package · Design · Elec · Process · SI · DFA",
       "description": "Full 40-rule PCB QA engine (General, Package, Design, Electrical, Process, Signal Integrity, Assembly DFA) with process profiles, exact layer focus, RefDes misplacement links, Undo-safe dangling cleanup, and HTML/MD reports."
     },
+    "footprintCheck": {
+      "title": "Footprint Check",
+      "keyword": "Board · Spec · Overlay · Report",
+      "description": "Read-only check of placed footprints on the active Allegro board against recommended land patterns and datasheet screenshots, with reusable spec templates, screenshot overlay calibration, manual records and JSON/Markdown reports."
+    },
     "addDynShape": {
       "title": "Add Dynamic Shape",
       "keyword": "Dynamic Copper",
@@ -114,6 +119,26 @@
       "title": "Property Manager & BOM",
       "keyword": "Edit · Locate · BOM",
       "description": "Batch edit Capture part properties in an Excel-like table, click to locate, and export grouped BOM."
+    },
+    "textBlock": {
+      "title": "Text Block Table",
+      "keyword": "Text Block · Template · Import",
+      "description": "Edit, save and share standard Text Block tables, preview changes against the current board, and apply updates in place or append missing blocks in one click."
+    },
+    "drawingNumber": {
+      "title": "Drawing Number Silk",
+      "keyword": "Drawing No. · Text Block · Top Silk",
+      "description": "Derive the drawing number from the PCB file name, place native text on the top silkscreen with a chosen Text Block, and undo the latest add."
+    },
+    "xcross": {
+      "title": "XCross Stackup Templates",
+      "keyword": "XCross · Stackup · Impedance",
+      "description": "Edit layered XSection stackup and impedance templates, capture from the active board, preview layer/constraint differences, and apply with backup."
+    },
+    "constraintManager": {
+      "title": "Constraint Manager Templates",
+      "keyword": "Constraint Manager · Net Class · CSet",
+      "description": "Edit physical, spacing, electrical CSets, net classes, class-class rules and diff pairs, match wildcard patterns, preview against the active board, and apply with backup and rollback snapshot."
     }
   },
   "filters": {

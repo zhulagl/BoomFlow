@@ -28,6 +28,11 @@ import enCapturePropertyManager from "./locales/en/capture-property-manager.json
 import enLibraryCreator from "./locales/en/library-creator.json";
 import enCustomSkill from "./locales/en/custom-skill.json";
 import enOta from "./locales/en/ota.json";
+import enTextBlock from "./locales/en/text-block.json";
+import enDrawingNumber from "./locales/en/drawing-number.json";
+import enXcross from "./locales/en/xcross.json";
+import enConstraintManager from "./locales/en/constraint-manager.json";
+import enFootprintCheck from "./locales/en/footprint-check.json";
 import enErrors from "./locales/en/errors.json";
 
 import zhCommon from "./locales/zh/common.json";
@@ -57,6 +62,11 @@ import zhCapturePropertyManager from "./locales/zh/capture-property-manager.json
 import zhLibraryCreator from "./locales/zh/library-creator.json";
 import zhCustomSkill from "./locales/zh/custom-skill.json";
 import zhOta from "./locales/zh/ota.json";
+import zhTextBlock from "./locales/zh/text-block.json";
+import zhDrawingNumber from "./locales/zh/drawing-number.json";
+import zhXcross from "./locales/zh/xcross.json";
+import zhConstraintManager from "./locales/zh/constraint-manager.json";
+import zhFootprintCheck from "./locales/zh/footprint-check.json";
 import zhErrors from "./locales/zh/errors.json";
 
 const LANGUAGE_STORAGE_KEY = "boomflow-language";
@@ -111,6 +121,11 @@ i18n.use(initReactI18next).init({
       "library-creator": enLibraryCreator,
       "custom-skill": enCustomSkill,
       ota: enOta,
+      "text-block": enTextBlock,
+      "drawing-number": enDrawingNumber,
+      xcross: enXcross,
+      "constraint-manager": enConstraintManager,
+      "footprint-check": enFootprintCheck,
       errors: enErrors,
     },
     zh: {
@@ -141,6 +156,11 @@ i18n.use(initReactI18next).init({
       "library-creator": zhLibraryCreator,
       "custom-skill": zhCustomSkill,
       ota: zhOta,
+      "text-block": zhTextBlock,
+      "drawing-number": zhDrawingNumber,
+      xcross: zhXcross,
+      "constraint-manager": zhConstraintManager,
+      "footprint-check": zhFootprintCheck,
       errors: zhErrors,
     },
   },

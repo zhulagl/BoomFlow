@@ -80,6 +80,11 @@
       "keyword": "常规 · 封装 · 设计 · 电气 · 工艺 · SI · DFA",
       "description": "完整 40 项 PCB QA 规则引擎（常规/封装/设计/电气/工艺/高速SI/装配DFA），支持工艺分层预设、跨分割与装配体检、自动切层缩放定位与 HTML/MD 报告导出。"
     },
+    "footprintCheck": {
+      "title": "封装检查",
+      "keyword": "板载封装 · 推荐焊盘 · 叠图 · 报告",
+      "description": "只读检查当前 Allegro 板上的已放置封装与推荐焊盘/规格书的差异：支持推荐规格模板、规格书截图叠图校准、人工核对记录与 JSON/Markdown 报告导出。"
+    },
     "addDynShape": {
       "title": "添加动态铜皮",
       "keyword": "动态铜皮区域",
@@ -114,6 +119,26 @@
       "title": "属性管理&BOM",
       "keyword": "编辑 · 定位 · BOM",
       "description": "类 Excel 批量编辑 Capture 器件属性、点击定位原理图，并支持同类合并导出 BOM。"
+    },
+    "textBlock": {
+      "title": "Text Block 表",
+      "keyword": "Text Block · 模板 · 一键导入",
+      "description": "编辑并保存标准 Text Block 表，与当前板差异预览后一键原地更新并追加缺失块，支持模板库与 JSON/CSV 导入导出。"
+    },
+    "drawingNumber": {
+      "title": "图号丝印",
+      "keyword": "图号 · Text Block · 顶层丝印",
+      "description": "从 PCB 文件名自动提取图号，选择 Text Block 后用原生文字一键放置到顶层丝印，支持点选/坐标与撤销上次添加。"
+    },
+    "xcross": {
+      "title": "XCross 叠层模板",
+      "keyword": "叠层 · XSection · 阻抗",
+      "description": "配置分层叠层与阻抗约束模板，支持从当前板捕获、差异预览、网络匹配与备份后一键应用。"
+    },
+    "constraintManager": {
+      "title": "约束管理器模板",
+      "keyword": "约束管理器 · 网络类 · CSet",
+      "description": "配置物理/间距/电气 CSet、网络类、类间规则与差分对模板，支持通配符网络匹配、与当前板差异预览、备份后应用及快照回滚。"
     }
   },
   "filters": {

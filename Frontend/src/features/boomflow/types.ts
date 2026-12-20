@@ -2459,6 +2459,1363 @@ export interface IbomLocateResult {
   message: string;
 }
 
+// ── Text Block table ──
+
+export interface TextBlockRow {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
+  lineSpace: number;
+  charSpace: number;
+  photoWidth: number;
+}
+
+export interface TextBlockTemplate {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  baseUnit: string;
+  rows: TextBlockRow[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TextBlockTemplateSummary {
+  id: string;
+  name: string;
+  rowCount: number;
+  updatedAt: number;
+}
+
+export interface TextBlockBoardState {
+  ok: boolean;
+  designName: string;
+  designPath: string | null;
+  units: string;
+  accuracy: number;
+  count: number;
+  maxBlock: number;
+  activeBlock: number;
+  blocks: TextBlockRow[];
+  undoAvailable?: boolean;
+  undoCreatedBlockIds?: number[];
+}
+
+export interface TextBlockApplyFailure {
+  id: number;
+  stage: string;
+  message: string;
+}
+
+export interface TextBlockApplyResult {
+  ok: boolean;
+  designName: string;
+  designPath: string | null;
+  units: string;
+  accuracy: number;
+  beforeCount: number;
+  afterCount: number;
+  beforeBlocks: TextBlockRow[];
+  afterBlocks: TextBlockRow[];
+  updated: number[];
+  created: number[];
+  unchanged: number[];
+  failed: TextBlockApplyFailure[];
+  undoAvailable?: boolean;
+  undoCreatedBlockIds?: number[];
+}
+
+export interface TextBlockUndoResult {
+  ok: boolean;
+  designName: string;
+  designPath: string | null;
+  units: string;
+  accuracy: number;
+  count: number;
+  beforeBlocks: TextBlockRow[];
+  afterBlocks: TextBlockRow[];
+  updated: number[];
+  unchanged: number[];
+  failed: TextBlockApplyFailure[];
+  createdBlockIds: number[];
+  undoAvailable: boolean;
+  cleared: boolean;
+}
+
+export interface TextBlockTemplateIdPayload {
+  id: string;
+}
+
+export interface TextBlockSaveTemplatePayload {
+  template: TextBlockTemplate;
+}
+
+export interface TextBlockImportTemplatePayload {
+  content: string;
+  name?: string;
+}
+
+export interface TextBlockApplyPayload {
+  rows: TextBlockRow[];
+}
+
+// ── Drawing number silk ──
+
+export interface DrawingNumberTextBlock {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
+  lineSpace: number;
+  charSpace: number;
+  photoWidth: number;
+}
+
+export interface DrawingNumberContext {
+  ok: boolean;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  designModified: boolean;
+  targetLayer: string;
+  targetLayerAvailable: boolean;
+  textBlockCount: number;
+  textBlocks: DrawingNumberTextBlock[];
+  fileName: string;
+  drawingNumber: string;
+  drawingNumberMatched: boolean;
+  saved: boolean;
+  undoAvailable: boolean;
+}
+
+export type DrawingNumberJustify = "left" | "center" | "right";
+export type DrawingNumberPositionMode = "pick" | "xy";
+
+export interface DrawingNumberPlacePayload {
+  text: string;
+  textBlockId: number;
+  rotation: number;
+  justify: DrawingNumberJustify;
+  positionMode: DrawingNumberPositionMode;
+  xMm?: number;
+  yMm?: number;
+}
+
+export interface DrawingNumberPlaceResult {
+  ok: boolean;
+  jobId: string;
+  designName: string;
+  designPath: string;
+  layer: string;
+  textBlock: number;
+  textBlockName: string;
+  text: string;
+  rotation: number;
+  justify: string;
+  xMil: number;
+  yMil: number;
+  xMm: number;
+  yMm: number;
+  photoWidthMil: number;
+  groupName: string;
+  undoAvailable: boolean;
+}
+
+export interface DrawingNumberUndoResult {
+  ok: boolean;
+  jobId: string;
+  designName: string;
+  deletedCount: number;
+  failedCount: number;
+  layer: string;
+  undoAvailable: boolean;
+}
+
+// ── XCross stackup templates ──
+
+export type XCrossDisplayUnit = "mil" | "mm";
+export type XCrossTemplateSource = "builtin" | "custom" | "captured";
+export type XCrossImpedanceKind = "single_ended" | "coplanar" | "differential";
+
+export interface XCrossLayer {
+  position: number;
+  name: string;
+  layerType: string;
+  layerFunction: string;
+  material: string;
+  thicknessMil: number;
+  tolPlusMil: number;
+  tolMinusMil: number;
+  dk: string;
+  df: string;
+  conductivity: string;
+  widthMil: number;
+  diffSpacingMil: number;
+  diffCouplingType: string;
+  etchFactor: number;
+  negativeArtwork: boolean;
+  shield: boolean;
+  layerId: string;
+  siIgnore: boolean;
+}
+
+export interface XCrossImpedanceRow {
+  id: string;
+  enabled: boolean;
+  type: XCrossImpedanceKind;
+  signalLayer: string;
+  referenceLayer: string;
+  traceWidthMil: number;
+  spacingMil: number;
+  targetOhm: number;
+  tolerancePercent: number;
+  couplingType: string;
+  diffPairMode: string;
+  groundNet: string;
+  networkPatterns: string[];
+  primary: boolean;
+  notes: string;
+}
+
+export interface XCrossTemplate {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  description: string;
+  source: XCrossTemplateSource;
+  sourceDesign: string;
+  copperLayerCount: number;
+  totalThicknessMil: number;
+  displayUnit: XCrossDisplayUnit;
+  layers: XCrossLayer[];
+  impedanceTable: XCrossImpedanceRow[];
+  autoPickPrimary: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface XCrossTemplateSummary {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  copperLayerCount: number;
+  layerCount: number;
+  impedanceCount: number;
+  totalThicknessMil: number;
+  updatedAt: number;
+}
+
+export interface XCrossContextLayer extends XCrossLayer {
+  number?: number;
+}
+
+export interface XCrossCurrentContext {
+  ok: boolean;
+  xsectionApiAvailable?: boolean;
+  cnsApiAvailable?: boolean;
+  highSpeedAvailable?: boolean;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  designModified: boolean;
+  locked: boolean;
+  singleStackup: boolean;
+  stackupCount: number;
+  layerCount: number;
+  copperLayerCount: number;
+  totalThicknessMil: number;
+  layers: XCrossContextLayer[];
+  materials: string[];
+  saved: boolean;
+  fileReadOnly: boolean;
+}
+
+export interface XCrossPlanIssue {
+  code: string;
+  message: string;
+}
+
+export interface XCrossLayerFieldDiff {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface XCrossLayerPlan {
+  position: number;
+  name: string;
+  templateName: string;
+  layerType: string;
+  status: "updated" | "unchanged" | "added" | string;
+  diffs: XCrossLayerFieldDiff[];
+}
+
+export interface XCrossImpedanceRowPlan {
+  id: string;
+  type: XCrossImpedanceKind;
+  enabled: boolean;
+  action: string;
+  signalLayer: string;
+  referenceLayer: string;
+  traceWidthMil: number;
+  spacingMil: number;
+  targetOhm: number;
+  tolerancePercent: number;
+  primaryEffective: boolean;
+  warnings: string[];
+  matchedNets: string[];
+  matchedCount: number;
+  groundNetFound?: boolean | null;
+  groundNetClass?: string;
+}
+
+export interface XCrossPreview {
+  ok: boolean;
+  canApply: boolean;
+  designName: string;
+  designPath: string;
+  saved: boolean;
+  blockers: XCrossPlanIssue[];
+  warnings: string[];
+  layers: XCrossLayerPlan[];
+  totalBeforeMil: number;
+  totalAfterMil: number;
+  backupDir: string;
+  impedanceRows: XCrossImpedanceRowPlan[];
+  layerCount: number;
+  copperLayerCount: number;
+  units: string;
+  accuracy: number;
+}
+
+export interface XCrossCaptureResult {
+  ok: boolean;
+  template: XCrossTemplate;
+}
+
+export interface XCrossFieldMismatch {
+  field: string;
+  expected: string;
+  actual: string;
+}
+
+export interface XCrossApplyLayerResult {
+  position: number;
+  name: string;
+  layerType: string;
+  status: "updated" | "added" | "failed" | "skipped" | string;
+  reason?: string;
+  error?: string;
+  materialAction?: string;
+  mismatches: XCrossFieldMismatch[];
+}
+
+export interface XCrossApplyRowResult {
+  id: string;
+  type?: string;
+  enabled?: boolean;
+  status: string;
+  action?: string;
+  signalLayer?: string;
+  referenceLayer?: string;
+  traceWidthMil?: number;
+  spacingMil?: number;
+  targetOhm?: number;
+  tolerancePercent?: number;
+  primaryEffective?: boolean;
+  ecsetName?: string;
+  ecsetSymbol?: string;
+  ecsetValue?: string;
+  ecsetReadback?: string;
+  ecsetCreated?: boolean;
+  physicalCset?: string;
+  spacingCset?: string;
+  netclassName?: string;
+  groundNetclassName?: string;
+  matchedNets?: string[];
+  matchedCount?: number;
+  boundNets?: string[];
+  moved?: string[];
+  warnings?: string[];
+  errors?: string[];
+  notes?: string[];
+  error?: string;
+}
+
+export interface XCrossDrcRefresh {
+  attempted: boolean;
+  ok: boolean;
+  errorCount: number;
+}
+
+export interface XCrossApplyResult {
+  ok: boolean;
+  designName: string;
+  designPath: string;
+  backupPath: string;
+  preflightWarnings?: string[];
+  error?: string;
+  routingPreserved?: boolean;
+  layers: XCrossApplyLayerResult[];
+  layerSummary: { updated: number; added: number; failed: number; skipped: number };
+  totalThicknessBeforeMil: number;
+  totalThicknessAfterMil: number;
+  impedanceRows: XCrossApplyRowResult[];
+  impedanceSummary: { applied: number; failed: number; skipped: number };
+  drcOutOfDate: boolean;
+  designModified: boolean;
+  drcRefresh: XCrossDrcRefresh;
+  changed: boolean;
+}
+
+// ── Constraint Manager ──
+
+export type CmDomain = "physical" | "spacing" | "electrical";
+
+export interface CmConstraintValue {
+  name: string;
+  value: string;
+}
+
+export interface CmLayerConstraints {
+  layer: string;
+  values: CmConstraintValue[];
+}
+
+export interface CmPhysicalCset {
+  name: string;
+  layers: CmLayerConstraints[];
+  vias: string[];
+}
+
+export interface CmSpacingCset {
+  name: string;
+  layers: CmLayerConstraints[];
+}
+
+export interface CmElectricalCset {
+  name: string;
+  values: CmConstraintValue[];
+}
+
+export interface CmNetClass {
+  name: string;
+  domains: string[];
+  memberPatterns: string[];
+  physicalCset: string;
+  spacingCset: string;
+  electricalCset: string;
+}
+
+export interface CmClassClassRule {
+  class1: string;
+  class2: string;
+  spacingCset: string;
+}
+
+export interface CmDiffPairAutoRule {
+  prefix: string;
+  posSuffix: string;
+  negSuffix: string;
+  physicalCset: string;
+  spacingCset: string;
+}
+
+export interface CmDiffPairExplicit {
+  name: string;
+  posNet: string;
+  negNet: string;
+  physicalCset: string;
+  spacingCset: string;
+}
+
+export interface CmTemplate {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  sourceDesign: string;
+  netClasses: CmNetClass[];
+  physicalCsets: CmPhysicalCset[];
+  spacingCsets: CmSpacingCset[];
+  electricalCsets: CmElectricalCset[];
+  classClassRules: CmClassClassRule[];
+  diffPairAuto: CmDiffPairAutoRule[];
+  diffPairExplicit: CmDiffPairExplicit[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CmTemplateSummary {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  sourceDesign: string;
+  netClassCount: number;
+  physicalCsetCount: number;
+  spacingCsetCount: number;
+  electricalCsetCount: number;
+  classClassCount: number;
+  diffPairAutoCount: number;
+  diffPairExplicitCount: number;
+  updatedAt: number;
+}
+
+export interface CmIssue {
+  code: string;
+  message: string;
+}
+
+export interface CmFieldChange {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface CmFieldMismatch {
+  field: string;
+  expected: string;
+  actual: string;
+}
+
+export interface CmPatternMatch {
+  pattern: string;
+  count: number;
+  matchedNets: string[];
+}
+
+export interface CmCsetPlan {
+  category: string;
+  name: string;
+  action: string;
+  status: string;
+  reason: string;
+  fields: CmFieldChange[];
+  warnings: string[];
+  notes: string[];
+}
+
+export interface CmNetClassPlan {
+  category: string;
+  name: string;
+  action: string;
+  status: string;
+  reason: string;
+  domains: string[];
+  existingDomains: string[];
+  patternMatches: CmPatternMatch[];
+  matchedNets: string[];
+  matchedCount: number;
+  memberSync: boolean;
+  physicalCset: string;
+  spacingCset: string;
+  electricalCset: string;
+  fields: CmFieldChange[];
+  addedNets: string[];
+  movedNets: string[];
+  removedNets: string[];
+  warnings: string[];
+  notes: string[];
+}
+
+export interface CmClassClassPlan {
+  category: string;
+  name: string;
+  class1: string;
+  class2: string;
+  spacingCset: string;
+  action: string;
+  status: string;
+  reason: string;
+  fields: CmFieldChange[];
+  warnings: string[];
+  notes: string[];
+}
+
+export interface CmDiffPairMatch {
+  name: string;
+  posNet: string;
+  negNet: string;
+}
+
+export interface CmDiffPairAutoPlan {
+  category: string;
+  name: string;
+  prefix: string;
+  posSuffix: string;
+  negSuffix: string;
+  physicalCset: string;
+  spacingCset: string;
+  matchedPairs: CmDiffPairMatch[];
+  matchedCount: number;
+  action: string;
+  status: string;
+  reason: string;
+  fields: CmFieldChange[];
+  warnings: string[];
+  notes: string[];
+}
+
+export interface CmDiffPairExplicitPlan {
+  category: string;
+  name: string;
+  posNet: string;
+  negNet: string;
+  physicalCset: string;
+  spacingCset: string;
+  action: string;
+  status: string;
+  reason: string;
+  fields: CmFieldChange[];
+  warnings: string[];
+  notes: string[];
+}
+
+export interface CmPreviewSummary {
+  totalItems: number;
+  physicalCsets: number;
+  spacingCsets: number;
+  electricalCsets: number;
+  netClasses: number;
+  classClasses: number;
+  diffPairAuto: number;
+  diffPairExplicit: number;
+  planned: number;
+  reused: number;
+  skipped: number;
+  conflicts: number;
+  warnings: number;
+}
+
+export interface CmPreview {
+  ok: boolean;
+  templateId: string;
+  templateName: string;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  fileReadOnly: boolean;
+  saved: boolean;
+  designModified: boolean;
+  drcOutOfDate: boolean;
+  backupDir: string;
+  blockers: CmIssue[];
+  warnings: string[];
+  notes: string[];
+  physicalCsets: CmCsetPlan[];
+  spacingCsets: CmCsetPlan[];
+  electricalCsets: CmCsetPlan[];
+  netClasses: CmNetClassPlan[];
+  classClasses: CmClassClassPlan[];
+  diffPairAuto: CmDiffPairAutoPlan[];
+  diffPairExplicit: CmDiffPairExplicitPlan[];
+  summary: CmPreviewSummary;
+}
+
+export interface CmMatchResponse {
+  ok: boolean;
+  patterns: CmPatternMatch[];
+  matchedNets: string[];
+  count: number;
+}
+
+export interface CmCaptureResult {
+  ok: boolean;
+  template: CmTemplate;
+  warnings: string[];
+}
+
+export interface CmCapabilities {
+  physicalApi: boolean;
+  spacingApi: boolean;
+  electricalApi: boolean;
+  netClassApi: boolean;
+  classTableApi: boolean;
+  diffPairApi: boolean;
+  cnsMapApi: boolean;
+  highSpeed: boolean;
+}
+
+export interface CmNetClassContext {
+  name: string;
+  physical: boolean;
+  spacing: boolean;
+  electrical: boolean;
+  domains: string[];
+  members: string[];
+  physicalCset: string;
+  spacingCset: string;
+  electricalCset: string;
+}
+
+export interface CmClassTableContext {
+  class1: string;
+  class2: string;
+  spacingCset: string;
+}
+
+export interface CmDiffPairContext {
+  name: string;
+  posNet: string;
+  negNet: string;
+  userDefined: boolean;
+  physicalCset: string;
+  spacingCset: string;
+}
+
+export interface CmCurrentContext {
+  ok: boolean;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  designModified: boolean;
+  saved?: boolean;
+  fileReadOnly?: boolean;
+  capabilities: CmCapabilities;
+  physicalConstraints: string[];
+  spacingConstraints: string[];
+  electricalConstraints: string[];
+  layers: string[];
+  physicalCsets: CmPhysicalCset[];
+  spacingCsets: CmSpacingCset[];
+  electricalCsets: CmElectricalCset[];
+  netClasses: CmNetClassContext[];
+  classTables: CmClassTableContext[];
+  diffPairs: CmDiffPairContext[];
+  diffPairCount: number;
+  netCount: number;
+  netWithPropsCount: number;
+  ignoredClassTableCount: number;
+  lockedDomains: string[];
+  lockedPhysicalCsets: string[];
+  lockedSpacingCsets: string[];
+  lockedElectricalCsets: string[];
+  drcOutOfDate: boolean;
+}
+
+export interface CmApplyItemResult {
+  category: string;
+  name: string;
+  status: "applied" | "partial" | "failed" | "skipped" | "conflict" | string;
+  action: string;
+  created: boolean;
+  error: string;
+  warnings: string[];
+  notes: string[];
+  fields: CmFieldChange[];
+  mismatches: CmFieldMismatch[];
+  cleared: string[];
+  addedNets: string[];
+  movedNets: string[];
+  removedNets: string[];
+  matchedCount: number;
+  count: number;
+}
+
+export interface CmApplySummary {
+  total: number;
+  applied: number;
+  partial: number;
+  failed: number;
+  skipped: number;
+  conflict: number;
+  reused: number;
+  changed: boolean;
+  warnings: number;
+  notes: number;
+}
+
+export interface CmApplyResult {
+  ok: boolean;
+  templateId?: string;
+  templateName?: string;
+  designName: string;
+  designPath: string;
+  backupPath: string;
+  snapshotSavedAt: number;
+  snapshotWarnings?: string[];
+  preflightWarnings?: string[];
+  warnings?: string[];
+  previewNotes?: string[];
+  notes?: string[];
+  results: CmApplyItemResult[];
+  summary: CmApplySummary;
+  changed: boolean;
+  designModified: boolean;
+  drcOutOfDate: boolean;
+  drcRefresh: XCrossDrcRefresh;
+}
+
+export interface CmRollbackResult {
+  ok: boolean;
+  templateId?: string;
+  templateName?: string;
+  designName: string;
+  designPath: string;
+  backupPath: string;
+  snapshotSavedAt: number;
+  snapshotDesignName?: string;
+  snapshotDesignPath?: string;
+  warnings?: string[];
+  notes?: string[];
+  results: CmApplyItemResult[];
+  summary: CmApplySummary;
+  changed: boolean;
+  designModified: boolean;
+  drcOutOfDate: boolean;
+  drcRefresh: XCrossDrcRefresh;
+}
+
+export interface CmSnapshotInfo {
+  savedAt: number;
+  templateId: string;
+  templateName: string;
+  designName: string;
+  designPath: string;
+  backupPath: string;
+  physicalCsetCount: number;
+  spacingCsetCount: number;
+  electricalCsetCount: number;
+  netClassCount: number;
+  classTableCount: number;
+  diffPairCount: number;
+  netPropertyCount: number;
+  warnings: string[];
+}
+
+export interface CmSnapshotInfoResponse {
+  ok: boolean;
+  hasSnapshot: boolean;
+  snapshot: CmSnapshotInfo | null;
+}
+
+// ── Footprint Check (FC) ──
+
+export type FcStatus = "pass" | "fail" | "review" | "unable" | "not_checked";
+export type FcTemplateUnit = "mm" | "mil";
+export type FcParameterKind = "numeric" | "enum" | "boolean" | "text" | "point" | "model3d";
+export type FcStandardSource = "datasheet" | "design_spec" | "unspecified";
+export type FcObjectCategory =
+  | "electrical"
+  | "exposed"
+  | "locating_hole"
+  | "mechanical_pin"
+  | "body"
+  | "model3d"
+  | "silk_outline"
+  | "pin1_marker"
+  | "refdes"
+  | "origin"
+  | "custom"
+  | "mount";
+export type FcOverlayReviewStatus = "" | "pass" | "review" | "fail";
+export type FcOverrideStatus = "pass" | "fail" | "review" | "unable";
+export type FcReportFormat = "json" | "markdown";
+
+export interface FcOverlayCalibration {
+  imagePoints: [number, number][];
+  footprintPoints: [number, number][];
+}
+
+export interface FcOverlayState {
+  opacity: number;
+  rotationDeg: number;
+  flipX: boolean;
+  flipY: boolean;
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+  mmPerPx: number;
+  onTop: boolean;
+  calibration: FcOverlayCalibration;
+}
+
+export interface FcReferenceImage {
+  id: string;
+  fileName: string;
+  storedFile: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  sha256: string;
+  addedAt: number;
+  overlayState: FcOverlayState;
+}
+
+export interface FcPointTarget {
+  pinNumbers: string[];
+  expectedX: number | null;
+  expectedY: number | null;
+  toleranceX: number | null;
+  toleranceY: number | null;
+  radialTolerance: number | null;
+}
+
+export interface FcParameter {
+  key: string;
+  label: string;
+  kind: FcParameterKind;
+  source: FcStandardSource;
+  expected: number | null;
+  tolerance: number | null;
+  min: number | null;
+  max: number | null;
+  expectedText: string;
+  expectedBool: boolean | null;
+  datum: string;
+  targets: FcPointTarget[];
+  markerSelector: string;
+  pinNumbers: string[];
+  unit: string;
+  enabled: boolean;
+  notes: string;
+}
+
+export interface FcStandardRef {
+  document: string;
+  revision: string;
+  version: string;
+  section: string;
+  page: string;
+  date: string;
+  notes: string;
+}
+
+export interface FcStandardRefs {
+  datasheet: FcStandardRef;
+  designSpec: FcStandardRef;
+}
+
+export interface FcPinRoleOverrides {
+  exposedPinNumbers: string[];
+  mechanicalPinNumbers: string[];
+  locatingHolePinNumbers: string[];
+}
+
+export interface FcTemplate {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  footprintName: string;
+  description: string;
+  mountType: "" | "SMD" | "PTH" | "MIX";
+  pinCountExpected: number | null;
+  exposedPinNumbers: string[];
+  pinRoleOverrides: FcPinRoleOverrides;
+  standardRefs: FcStandardRefs;
+  unit: FcTemplateUnit;
+  parameters: FcParameter[];
+  referenceImages: FcReferenceImage[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FcTemplateSummary {
+  id: string;
+  name: string;
+  footprintName: string;
+  description: string;
+  mountType: "" | "SMD" | "PTH" | "MIX";
+  pinCountExpected: number | null;
+  unit: FcTemplateUnit;
+  parameterCount: number;
+  enabledParameterCount: number;
+  referenceImageCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FcPendingImage {
+  id: string;
+  fileName: string;
+  dataBase64: string;
+}
+
+export interface FcTemplateSaveResult {
+  template: FcTemplate;
+  warnings: string[];
+}
+
+export interface FcDeleteTemplateResult {
+  deleted: string;
+  warnings: string[];
+}
+
+export interface FcTemplateImagePayload {
+  imageId: string;
+  mimeType: string;
+  dataBase64: string;
+  width: number;
+  height: number;
+}
+
+export interface FcTemplateExportResult {
+  suggestedFileName: string;
+  content: string;
+  includeImages: boolean;
+  imageCount: number;
+}
+
+export interface FcImportTemplateResult {
+  template: FcTemplate;
+  warnings: string[];
+  imagesImported: number;
+  imagesSkipped: number;
+}
+
+export interface FcProgress {
+  phase: string;
+  current: number;
+  total: number;
+}
+
+export interface FcLayerCounts {
+  top: number;
+  bottom: number;
+}
+
+export interface FcBBox {
+  minXMm: number;
+  minYMm: number;
+  maxXMm: number;
+  maxYMm: number;
+}
+
+export interface FcGeomSegment {
+  kind: string;
+  x1Mm: number;
+  y1Mm: number;
+  x2Mm: number;
+  y2Mm: number;
+  widthMm: number;
+  isCircle: boolean;
+  centerXMm: number | null;
+  centerYMm: number | null;
+  radiusMm: number | null;
+}
+
+export interface FcGeometryObject {
+  id: string;
+  layer: string;
+  side: string;
+  objectKind: string;
+  bbox: FcBBox;
+  segments: FcGeomSegment[];
+  segmentCount: number;
+  truncated: boolean;
+  shapeOnly: boolean;
+  isCircle: boolean;
+}
+
+export interface FcTextObject {
+  refdes: string;
+  layer: string;
+  text: string;
+  xMm: number;
+  yMm: number;
+  rotationDeg: number;
+  mirrored: boolean;
+  bbox: FcBBox | null;
+  hasBbox: boolean;
+  heightMm: number;
+  lineWidthMm: number;
+  widthMm: number;
+  charSpaceMm: number;
+  metricsValid: boolean;
+}
+
+export interface FcModel3d {
+  available: boolean;
+  present: boolean;
+  envelopeXMm: number | null;
+  envelopeYMm: number | null;
+  envelopeZMm: number | null;
+  offsetXMm: number | null;
+  offsetYMm: number | null;
+  offsetZMm: number | null;
+  rotationDeg: number | null;
+  scale: number | null;
+  reasonCode: string;
+  reasonDetail: string;
+  source: string;
+}
+
+export interface FcInstance {
+  refdes: string;
+  layer: string;
+  xMm: number;
+  yMm: number;
+  rotationDeg: number;
+  mirrored: boolean;
+  texts?: FcTextObject[];
+}
+
+export interface FcIssue {
+  code: string;
+  detail: string;
+}
+
+export interface FcPin {
+  number: string;
+  padstack: string;
+  xMm: number;
+  yMm: number;
+  localXMm: number;
+  localYMm: number;
+  rotationDeg: number;
+  localRotationDeg: number;
+  isThrough: boolean;
+  isMechanical: boolean;
+  padClass: string;
+  padWidthMm: number;
+  padHeightMm: number;
+  padFigure: string;
+  padShape: string;
+  padValid: boolean;
+  holeType: string;
+  drillDiameterMm: number;
+  drillWidthMm: number;
+  drillHeightMm: number;
+  plating: string;
+  padstackUsage: string;
+}
+
+export interface FcMeasureValue {
+  key: string;
+  kind: string;
+  unit: string;
+  available: boolean;
+  uncertain: boolean;
+  min: number | null;
+  max: number | null;
+  median: number | null;
+  dominant: number | null;
+  valueText: string;
+  extremeMinLabel: string;
+  extremeMaxLabel: string;
+  reasonCode: string;
+  reasonDetail: string;
+  notes: FcIssue[];
+}
+
+export interface FcFootprintGroup {
+  footprintName: string;
+  symbolName: string;
+  libraryPath: string;
+  sourceHint: string;
+  refdes: string[];
+  instanceCount: number;
+  layerCounts: FcLayerCounts;
+  layers: string[];
+  pinCount: number;
+  totalPinCount: number;
+  mechanicalPinCount: number;
+  locatingHoleCount: number;
+  mountType: string;
+  symbolType: string;
+  representative: FcInstance;
+  instances: FcInstance[];
+  pins: FcPin[];
+  packageGeometry?: FcGeometryObject[];
+  model3d?: FcModel3d;
+  measurements: FcMeasureValue[];
+  diagnostics: FcIssue[];
+}
+
+export interface FcBoardSnapshot {
+  schemaVersion: number;
+  snapshotId: string;
+  capturedAt: number;
+  appVersion: string;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  designModified: boolean;
+  allegroVersion: string;
+  componentCount: number;
+  uniqueGroupCount: number;
+  warnings: string[];
+  groups: FcFootprintGroup[];
+}
+
+export interface FcManualDistance {
+  id: string;
+  label: string;
+  measured: number | null;
+  expected: number | null;
+  unit: FcTemplateUnit;
+  notes: string;
+}
+
+export interface FcOverlayReview {
+  status: FcOverlayReviewStatus;
+  note: string;
+}
+
+export interface FcOverrideInput {
+  status: FcOverrideStatus;
+  reason: string;
+}
+
+export interface FcOverrideApplied {
+  status: string;
+  reason: string;
+}
+
+export interface FcEvaluateInput {
+  snapshotId: string;
+  bindings: Record<string, string>;
+  manualValues: Record<string, Record<string, number>>;
+  manualDistances: Record<string, FcManualDistance[]>;
+  overlayReviews: Record<string, FcOverlayReview>;
+  overrides: Record<string, Record<string, FcOverrideInput>>;
+}
+
+export interface FcInstanceResult {
+  label: string;
+  layer: string;
+  expectedText: string;
+  measuredText: string;
+  expectedX: number | null;
+  expectedY: number | null;
+  measuredX: number | null;
+  measuredY: number | null;
+  localX?: number | null;
+  localY?: number | null;
+  delta: number | null;
+  overLimit: number | null;
+  status: string;
+  reasonCode: string;
+  reasonDetail: string;
+}
+
+export interface FcWarning {
+  code: string;
+  category: string;
+  pins: string[];
+  detail: string;
+}
+
+export interface FcSourceSummary {
+  source: string;
+  total: number;
+  pass: number;
+  fail: number;
+  review: number;
+  unable: number;
+  notChecked: number;
+}
+
+export interface FcComparison {
+  key: string;
+  label: string;
+  kind: string;
+  source: string;
+  standardSource: string;
+  category: string;
+  unit: string;
+  datum: string;
+  expected: number | null;
+  tolerance: number | null;
+  min: number | null;
+  max: number | null;
+  expectedText: string;
+  expectedDisplay: string;
+  measuredMin: number | null;
+  measuredMax: number | null;
+  measuredMedian: number | null;
+  measuredDominant: number | null;
+  measuredText: string;
+  measuredDisplay: string;
+  delta: number | null;
+  overLimit: number | null;
+  status: string;
+  autoStatus: string;
+  reasonCode: string;
+  reasonDetail: string;
+  worstLabel: string;
+  overridden: FcOverrideApplied | null;
+  instanceResults: FcInstanceResult[];
+}
+
+export interface FcGroupResult {
+  footprintName: string;
+  symbolName: string;
+  bound: boolean;
+  specId: string;
+  specName: string;
+  specUpdatedAt: number;
+  specUnit: string;
+  standardRefs: FcStandardRefs;
+  refdes: string[];
+  instanceCount: number;
+  layerCounts: FcLayerCounts;
+  layers: string[];
+  mountType: string;
+  measuredPinCount: number;
+  locatingHoleCount: number;
+  symbolType: string;
+  status: string;
+  autoStatus: string;
+  comparisons: FcComparison[];
+  warnings: FcWarning[];
+  measurements: FcMeasureValue[];
+  pads: FcPin[];
+  diagnostics: FcIssue[];
+  overlayReview: FcOverlayReview | null;
+  manualDistances: FcManualDistance[];
+}
+
+export interface FcStatusCounts {
+  pass: number;
+  fail: number;
+  review: number;
+  unable: number;
+  notChecked: number;
+}
+
+export interface FcEvaluationReport {
+  schemaVersion: number;
+  evaluatedAt: number;
+  snapshotId: string;
+  capturedAt: number;
+  appVersion: string;
+  designName: string;
+  designPath: string;
+  units: string;
+  accuracy: number;
+  readOnly: boolean;
+  designModified: boolean;
+  allegroVersion: string;
+  componentCount: number;
+  uniqueGroupCount: number;
+  boundGroupCount: number;
+  unboundGroupCount: number;
+  statusCounts: FcStatusCounts;
+  sourceSummaries: FcSourceSummary[];
+  groups: FcGroupResult[];
+}
+
+export interface FcReportExportResult {
+  outputPath: string;
+  bytesWritten: number;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;
