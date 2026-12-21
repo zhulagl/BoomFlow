@@ -1,5 +1,6 @@
 import { allegroApi } from "@/features/boomflow/api/allegro-api";
 import { captureApi } from "@/features/boomflow/api/capture-api";
+import { cisDbApi } from "@/features/boomflow/api/cis-db-api";
 import { constraintManagerApi } from "@/features/boomflow/api/constraint-manager-api";
 import { coreApi } from "@/features/boomflow/api/core-api";
 import { customSkillApi } from "@/features/boomflow/api/custom-skill-api";
@@ -21,6 +22,7 @@ export {
 export {
   allegroApi,
   captureApi,
+  cisDbApi,
   constraintManagerApi,
   coreApi,
   customSkillApi,
@@ -39,6 +41,7 @@ export {
 export const boomflowApi = {
   ...coreApi,
   ...captureApi,
+  ...cisDbApi,
   ...constraintManagerApi,
   ...silkApi,
   ...allegroApi,

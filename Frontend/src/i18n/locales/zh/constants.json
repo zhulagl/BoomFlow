@@ -139,6 +139,11 @@
       "title": "约束管理器模板",
       "keyword": "约束管理器 · 网络类 · CSet",
       "description": "配置物理/间距/电气 CSet、网络类、类间规则与差分对模板，支持通配符网络匹配、与当前板差异预览、备份后应用及快照回滚。"
+    },
+    "cisDb": {
+      "title": "CIS 元件库",
+      "keyword": "器件库 · 数据库 · 只读浏览",
+      "description": "只读浏览 cadencelib 器件分类与数据表，管理本机加密连接配置；当前阶段仅支持 SELECT 查询。"
     }
   },
   "filters": {

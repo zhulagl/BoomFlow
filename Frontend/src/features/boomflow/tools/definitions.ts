@@ -588,5 +588,25 @@ export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
       import("@/features/boomflow/views/capture-property-manager-view").then((m) => ({
         default: m.CapturePropertyManagerView
       }))
+  }),
+  defineTool({
+    id: "capture-cis-db",
+    title: "CIS Component DB",
+    titleKey: "constants:tools.cisDb.title",
+    keyword: "cadencelib · Read-only",
+    keywordKey: "constants:tools.cisDb.keyword",
+    description:
+      "Read-only browser for cadencelib classifications and component tables with local encrypted profiles.",
+    descriptionKey: "constants:tools.cisDb.description",
+    tags: ["schematic", "management"],
+    category: "capture",
+    searchAliases: "cis db database cadencelib 元件库 器件库 数据库 物料 规格书 只读",
+    icon: { lucide: "Database", hugeicons: "DatabaseIcon", remixicon: "RiDatabase2Line" },
+    requiresBridge: "none",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/cis-db/cis-db-view").then((m) => ({
+        default: m.CisDbView
+      }))
   })
 ];

@@ -139,6 +139,11 @@
       "title": "Constraint Manager Templates",
       "keyword": "Constraint Manager · Net Class · CSet",
       "description": "Edit physical, spacing, electrical CSets, net classes, class-class rules and diff pairs, match wildcard patterns, preview against the active board, and apply with backup and rollback snapshot."
+    },
+    "cisDb": {
+      "title": "CIS Component Library",
+      "keyword": "Component DB · Read-only",
+      "description": "Read-only browser for cadencelib classifications and tables with local encrypted connection profiles. SELECT only in this phase."
     }
   },
   "filters": {

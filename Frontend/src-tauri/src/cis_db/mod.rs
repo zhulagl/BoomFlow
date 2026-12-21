@@ -1,0 +1,205 @@
+mod browse;
+mod classification;
+mod db;
+mod dpapi;
+mod encoding;
+mod models;
+mod profiles;
+mod schema;
+
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::error::{CommandError, CommandResult};
+use crate::util::run_blocking_command;
+
+use models::{
+    CisClassificationResponse, CisConnectionInfo, CisDeleteProfilePayload, CisProfileInfo,
+    CisProfileRefPayload, CisQueryTablePayload, CisSaveProfilePayload, CisTableColumnsPayload,
+    CisTableColumnsResponse, CisTableQueryResponse, CisTestConnectionPayload,
+};
+
+fn parse_payload<T: DeserializeOwned>(payload: Value) -> CommandResult<T> {
+    serde_json::from_value(payload).map_err(|err| {
+        CommandError::new(
+            "CIS_DB_PAYLOAD_INVALID",
+            "请求参数格式不正确。",
+            err.to_string(),
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn cis_db_list_profiles(app: AppHandle) -> CommandResult<Vec<CisProfileInfo>> {
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        profiles::list_profiles(&base)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_save_profile(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisProfileInfo> {
+    let payload: CisSaveProfilePayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        profiles::save_profile(&base, payload)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_delete_profile(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    let payload: CisDeleteProfilePayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        profiles::delete_profile(&base, &payload.id)?;
+        Ok(json!({ "deleted": payload.id }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_test_connection(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisConnectionInfo> {
+    let payload: CisTestConnectionPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, payload.password.as_deref())?;
+        db::test_connection(&profile, &password)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_get_classification_tree(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisClassificationResponse> {
+    let payload: CisProfileRefPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        classification::load_classification_tree(&profile, &password)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_list_table_columns(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisTableColumnsResponse> {
+    let payload: CisTableColumnsPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        browse::list_table_columns(&profile, &password, &payload.table)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_query_table(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisTableQueryResponse> {
+    let payload: CisQueryTablePayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        browse::query_table(&profile, &password, payload)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod live_probe_tests {
+    use super::*;
+    use crate::cis_db::models::{CisProfile, CisQueryTablePayload};
+
+    #[test]
+    #[ignore = "requires live read-only MariaDB credentials via CIS_DB_PROBE_PASSWORD"]
+    fn probe_live_read_only_database() {
+        let password = std::env::var("CIS_DB_PROBE_PASSWORD")
+            .expect("set CIS_DB_PROBE_PASSWORD to run the live read-only probe");
+        let profile = CisProfile {
+            id: "probe".to_string(),
+            name: "probe".to_string(),
+            host: std::env::var("CIS_DB_PROBE_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
+            port: std::env::var("CIS_DB_PROBE_PORT")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(3306),
+            user: std::env::var("CIS_DB_PROBE_USER")
+                .unwrap_or_else(|_| "boomflow_ro".to_string()),
+            database: std::env::var("CIS_DB_PROBE_DATABASE")
+                .unwrap_or_else(|_| "cadencelib".to_string()),
+            charset: "gbk".to_string(),
+            read_only: true,
+            ssl: false,
+        };
+
+        let info = db::test_connection(&profile, &password).expect("test_connection");
+        assert!(!info.server_version.is_empty());
+        assert_eq!(info.database, "cadencelib");
+
+        let tree = classification::load_classification_tree(&profile, &password)
+            .expect("classification tree");
+        assert!(!tree.rows.is_empty());
+        assert_eq!(tree.tables.len(), 24, "expected 24 category tables");
+        let zener = tree
+            .rows
+            .iter()
+            .find(|row| row.material_name == "稳压二极管")
+            .expect("稳压二极管 classification row");
+        assert_eq!(zener.actual_table.as_deref(), Some("二极管"));
+
+        let response = browse::query_table(
+            &profile,
+            &password,
+            CisQueryTablePayload {
+                profile_id: profile.id.clone(),
+                table: "二极管".to_string(),
+                page: Some(1),
+                page_size: Some(10),
+                search: Some("MMSZ4702".to_string()),
+                sort_by: None,
+                sort_dir: None,
+            },
+        )
+        .expect("query 二极管");
+        assert!(response.total >= 1);
+        let row = response
+            .rows
+            .iter()
+            .find(|row| {
+                row.get("原厂料号").and_then(|value| value.as_str()) == Some("MMSZ4702")
+            })
+            .expect("MMSZ4702 row");
+        assert!(row
+            .get("规格书")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .ends_with("MMSZ4702.pdf"));
+
+        let columns = browse::list_table_columns(&profile, &password, "电压保护")
+            .expect("list columns 电压保护");
+        let part_type = columns
+            .columns
+            .iter()
+            .find(|column| column.name == "Part_Type")
+            .expect("Part_Type column");
+        assert_eq!(part_type.enum_values, vec!["TVS", "ESD"]);
+    }
+}

@@ -3816,6 +3816,106 @@ export interface FcReportExportResult {
   bytesWritten: number;
 }
 
+// ── CIS 元件库数据库 ──
+
+export interface CisProfile {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  database: string;
+  charset: string;
+  readOnly: boolean;
+  ssl: boolean;
+}
+
+export interface CisProfileInfo extends CisProfile {
+  hasPassword: boolean;
+}
+
+export interface CisSaveProfilePayload {
+  profile: CisProfile;
+  password?: string;
+}
+
+export interface CisConnectionInfo {
+  serverVersion: string;
+  currentUser: string;
+  database: string;
+  databaseCharset: string;
+  sqlMode: string;
+  grants: string[];
+  canInsert: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+  canAll: boolean;
+}
+
+export interface CisTableInfo {
+  name: string;
+  charset: string;
+  collation: string;
+}
+
+export interface CisClassificationRow {
+  id: number;
+  codePrefix: string;
+  majorCategory: string;
+  minorCategory: string;
+  materialName: string;
+  databaseTable: string;
+  actualTable: string | null;
+  nasDir: string | null;
+  remark: string | null;
+}
+
+export interface CisClassificationResponse {
+  rows: CisClassificationRow[];
+  tables: CisTableInfo[];
+}
+
+export interface CisColumnMeta {
+  name: string;
+  columnType: string;
+  dataType: string;
+  maxLength: number | null;
+  nullable: boolean;
+  defaultValue: string | null;
+  extra: string;
+  columnKey: string;
+  enumValues: string[];
+  characterSet: string | null;
+}
+
+export interface CisTableColumnsResponse {
+  table: string;
+  charset: string;
+  columns: CisColumnMeta[];
+}
+
+export type CisTableRow = Record<string, string | null>;
+
+export interface CisTableQueryPayload {
+  profileId: string;
+  table: string;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+}
+
+export interface CisTableQueryResponse {
+  table: string;
+  charset: string;
+  columns: CisColumnMeta[];
+  rows: CisTableRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

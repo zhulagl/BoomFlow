@@ -2,6 +2,7 @@ mod ai_recognizer;
 mod bridge;
 mod bridge_events;
 mod capture_hotkey;
+mod cis_db;
 mod commands;
 mod constraint_manager;
 mod custom_skill;
@@ -321,7 +322,14 @@ pub fn run() {
             layer_view::layer_view_capture_snapshot,
             layer_view::layer_view_apply_snapshot,
             layer_view::layer_view_quick_setup_artwork,
-            layer_view::layer_view_sync_hotkeys
+            layer_view::layer_view_sync_hotkeys,
+            cis_db::cis_db_list_profiles,
+            cis_db::cis_db_save_profile,
+            cis_db::cis_db_delete_profile,
+            cis_db::cis_db_test_connection,
+            cis_db::cis_db_get_classification_tree,
+            cis_db::cis_db_list_table_columns,
+            cis_db::cis_db_query_table
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
