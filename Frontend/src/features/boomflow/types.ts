@@ -3916,6 +3916,134 @@ export interface CisTableQueryResponse {
   pageSize: number;
 }
 
+export type CisModelInputKind = "mpn" | "lcsc_code" | "spec_description";
+
+export interface CisParseModelsPayload {
+  text: string;
+}
+
+export interface CisParsedModelToken {
+  index: number;
+  raw: string;
+  kind: CisModelInputKind | string;
+}
+
+export interface CisParseModelsResponse {
+  tokens: CisParsedModelToken[];
+  tokenCount: number;
+  uniqueCount: number;
+  duplicateCount: number;
+  limit: number;
+  exceedsLimit: boolean;
+}
+
+export interface CisSuggestMaterialCodesPayload {
+  profileId: string;
+  table: string;
+  classificationId: number;
+  count: number;
+}
+
+export interface CisSuggestMaterialCodesResponse {
+  table: string;
+  codePrefix: string;
+  partTypeDefault: string | null;
+  schematicPrefix: string | null;
+  warnings: string[];
+  codes: Array<string | null>;
+}
+
+export interface CisEntryRowPayload {
+  fields: Record<string, string | null>;
+  skip: boolean;
+  clientId?: string | null;
+  clearedFields?: string[];
+}
+
+export interface CisEntriesPayload {
+  profileId: string;
+  table: string;
+  classificationId: number;
+  rows: CisEntryRowPayload[];
+}
+
+export interface CisCheckDuplicatesPayload {
+  profileId: string;
+  table: string;
+  rows: CisEntryRowPayload[];
+}
+
+export interface CisExistingMatch {
+  id: number;
+  materialCode: string | null;
+  mpn: string | null;
+  manufacturer: string | null;
+  schematicPart: string | null;
+}
+
+export interface CisEntryDuplicateInfo {
+  mpnMatches: CisExistingMatch[];
+  pairMatches: CisExistingMatch[];
+  materialCodeMatches: CisExistingMatch[];
+  schematicPartMatches: CisExistingMatch[];
+  batchDuplicateFields: string[];
+}
+
+export interface CisRowIssue {
+  code: string;
+  message: string;
+  column?: string;
+  detail?: string;
+}
+
+export interface CisEntryRowResult {
+  index: number;
+  clientId: string | null;
+  skipped: boolean;
+  fields: Record<string, string | null>;
+  errors: CisRowIssue[];
+  warnings: CisRowIssue[];
+  duplicates: CisEntryDuplicateInfo;
+  suggestedSkip: boolean;
+  materialCodeSuggested: boolean;
+  schematicPartSuggested: boolean;
+}
+
+export interface CisEntriesPreviewResponse {
+  table: string;
+  charset: string;
+  classification: CisClassificationRow;
+  rowResults: CisEntryRowResult[];
+  warnings: CisRowIssue[];
+  activeCount: number;
+  skippedCount: number;
+  canCommit: boolean;
+}
+
+export interface CisCheckDuplicatesRowResult {
+  index: number;
+  clientId: string | null;
+  duplicates: CisEntryDuplicateInfo;
+}
+
+export interface CisCheckDuplicatesResponse {
+  table: string;
+  rows: CisCheckDuplicatesRowResult[];
+}
+
+export interface CisEntryInsertedRow {
+  index: number;
+  clientId: string | null;
+  id: number | null;
+}
+
+export interface CisEntriesCommitResponse {
+  table: string;
+  insertedCount: number;
+  skippedCount: number;
+  inserted: CisEntryInsertedRow[];
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

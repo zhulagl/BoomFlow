@@ -142,8 +142,8 @@
     },
     "cisDb": {
       "title": "CIS Component Library",
-      "keyword": "Component DB · Read-only",
-      "description": "Read-only browser for cadencelib classifications and tables with local encrypted connection profiles. SELECT only in this phase."
+      "keyword": "Component DB · Browse & batch entry",
+      "description": "Browse cadencelib classifications and tables with local encrypted profiles; supports single/batch-paste entry (INSERT only, up to 10 rows)."
     }
   },
   "filters": {

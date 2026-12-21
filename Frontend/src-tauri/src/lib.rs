@@ -329,7 +329,12 @@ pub fn run() {
             cis_db::cis_db_test_connection,
             cis_db::cis_db_get_classification_tree,
             cis_db::cis_db_list_table_columns,
-            cis_db::cis_db_query_table
+            cis_db::cis_db_query_table,
+            cis_db::cis_db_parse_model_input,
+            cis_db::cis_db_suggest_material_codes,
+            cis_db::cis_db_check_duplicates,
+            cis_db::cis_db_preview_entries,
+            cis_db::cis_db_commit_entries
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

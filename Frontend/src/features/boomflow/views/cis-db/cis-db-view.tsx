@@ -21,6 +21,7 @@ import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import type {
   CisClassificationResponse,
+  CisClassificationRow,
   CisConnectionInfo,
   CisProfileInfo,
   CisTableQueryResponse
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 import { CisBrowsePanel } from "./browse-panel";
 import { CisClassificationPanel } from "./classification-panel";
+import { CisEntryDialog } from "./entry-dialog";
 import { CisProfileDialog } from "./profile-dialog";
 
 const SELECTED_PROFILE_STORAGE_KEY = "boomflow.cisDb.selectedProfileId";
@@ -51,6 +53,8 @@ export function CisDbView() {
   const classificationRequestRef = useRef(0);
 
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [selectedClassificationId, setSelectedClassificationId] = useState<number | null>(null);
+  const [entryOpen, setEntryOpen] = useState(false);
   const [query, setQuery] = useState<CisTableQueryResponse | null>(null);
   const [queryLoading, setQueryLoading] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
@@ -75,6 +79,12 @@ export function CisDbView() {
     () => profiles.find((profile) => profile.id === selectedProfileId) ?? null,
     [profiles, selectedProfileId]
   );
+  const selectedClassification = useMemo(
+    () =>
+      classification?.rows.find((row) => row.id === selectedClassificationId) ?? null,
+    [classification, selectedClassificationId]
+  );
+  const isReadOnlyProfile = selectedProfile?.readOnly ?? true;
 
   const loadClassification = useCallback(async (profileId: string) => {
     const requestId = ++classificationRequestRef.current;
@@ -99,6 +109,8 @@ export function CisDbView() {
 
   const resetBrowseState = useCallback(() => {
     setSelectedTable(null);
+    setSelectedClassificationId(null);
+    setEntryOpen(false);
     setQuery(null);
     setQueryError(null);
     setQueryLoading(false);
@@ -247,6 +259,25 @@ export function CisDbView() {
     [selectedTable]
   );
 
+  const handleSelectClassification = useCallback(
+    (row: CisClassificationRow) => {
+      if (!row.actualTable) return;
+      setSelectedClassificationId(row.id);
+      handleSelectTable(row.actualTable);
+    },
+    [handleSelectTable]
+  );
+
+  const handleChangeTable = useCallback(
+    (table: string) => {
+      const matches =
+        classification?.rows.filter((row) => row.actualTable === table) ?? [];
+      setSelectedClassificationId(matches.length === 1 ? matches[0].id : null);
+      handleSelectTable(table);
+    },
+    [classification, handleSelectTable]
+  );
+
   const handleSearchSubmit = useCallback(() => {
     setPage(1);
     setAppliedSearch(searchInput.trim());
@@ -256,6 +287,33 @@ export function CisDbView() {
   const handleRefresh = useCallback(() => {
     setQueryReloadToken((value) => value + 1);
   }, []);
+
+  const canOpenEntry = Boolean(
+    selectedProfile &&
+      !selectedProfile.readOnly &&
+      selectedClassification &&
+      selectedTable &&
+      selectedClassification.actualTable === selectedTable
+  );
+  const entryDisabledReason = !selectedProfile
+    ? t("entry.openDisabledNoTable")
+    : selectedProfile.readOnly
+      ? t("entry.openDisabledReadOnly")
+      : !selectedTable
+        ? t("entry.openDisabledNoTable")
+        : !selectedClassification ||
+            selectedClassification.actualTable !== selectedTable
+          ? t("entry.openDisabledNoClassification")
+          : null;
+
+  const handleOpenEntry = useCallback(() => {
+    if (!canOpenEntry) return;
+    setEntryOpen(true);
+  }, [canOpenEntry]);
+
+  const handleEntryCommitted = useCallback(() => {
+    handleRefresh();
+  }, [handleRefresh]);
 
   const handleToggleSort = useCallback(
     (column: string) => {
@@ -340,8 +398,8 @@ export function CisDbView() {
       tableCount={classification?.tables.length ?? 0}
       loading={classificationLoading}
       error={classificationError}
-      selectedTable={selectedTable}
-      onSelectTable={handleSelectTable}
+      selectedClassificationId={selectedClassificationId}
+      onSelectClassification={handleSelectClassification}
     />
   );
 
@@ -358,11 +416,14 @@ export function CisDbView() {
       onSearchSubmit={handleSearchSubmit}
       sortBy={sortBy}
       sortDir={sortDir}
-      onChangeTable={handleSelectTable}
+      onChangeTable={handleChangeTable}
       onChangePage={handleChangePage}
       onChangePageSize={handleChangePageSize}
       onToggleSort={handleToggleSort}
       onRefresh={handleRefresh}
+      canEnter={canOpenEntry}
+      entryDisabledReason={entryDisabledReason}
+      onOpenEntry={handleOpenEntry}
     />
   );
 
@@ -372,9 +433,13 @@ export function CisDbView() {
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <IconPlaceholder lucide="Database" hugeicons="DatabaseIcon" remixicon="RiDatabase2Line" />
           {t("title")}
-          <Badge variant="secondary">
-            <IconPlaceholder lucide="Lock" hugeicons="LockIcon" remixicon="RiLockLine" />
-            {t("readOnlyBadge")}
+          <Badge variant={isReadOnlyProfile ? "secondary" : "default"}>
+            <IconPlaceholder
+              lucide={isReadOnlyProfile ? "Lock" : "Plus"}
+              hugeicons={isReadOnlyProfile ? "LockIcon" : "PlusSignIcon"}
+              remixicon={isReadOnlyProfile ? "RiLockLine" : "RiAddLine"}
+            />
+            {isReadOnlyProfile ? t("readOnlyBadge") : t("writableBadge")}
           </Badge>
         </CardTitle>
         <CardDescription>{t("description")}</CardDescription>
@@ -480,7 +545,11 @@ export function CisDbView() {
                   {connectionInfo.canDelete ? t("grantEnabled") : t("grantDisabled")}
                 </Badge>
               </div>
-              <span className="text-xs">{t("currentPhaseReadOnly")}</span>
+              <span className="text-xs">
+                {isReadOnlyProfile
+                  ? t("profileReadOnlyHint")
+                  : t("profileWritableHint")}
+              </span>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -572,6 +641,16 @@ export function CisDbView() {
         onSaved={handleProfileSaved}
         onDeleted={handleProfileDeleted}
       />
+
+      {entryOpen && selectedProfile && selectedClassification && selectedTable ? (
+        <CisEntryDialog
+          profile={selectedProfile}
+          classification={selectedClassification}
+          table={selectedTable}
+          onOpenChange={setEntryOpen}
+          onCommitted={handleEntryCommitted}
+        />
+      ) : null}
     </Card>
   );
 }

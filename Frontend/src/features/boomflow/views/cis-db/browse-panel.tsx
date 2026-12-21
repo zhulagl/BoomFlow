@@ -39,6 +39,9 @@ interface BrowsePanelProps {
   onChangePageSize: (size: number) => void;
   onToggleSort: (column: string) => void;
   onRefresh: () => void;
+  canEnter: boolean;
+  entryDisabledReason: string | null;
+  onOpenEntry: () => void;
 }
 
 export function CisBrowsePanel({
@@ -57,7 +60,10 @@ export function CisBrowsePanel({
   onChangePage,
   onChangePageSize,
   onToggleSort,
-  onRefresh
+  onRefresh,
+  canEnter,
+  entryDisabledReason,
+  onOpenEntry
 }: BrowsePanelProps) {
   const { t } = useTranslation("cis-db");
   const hasTable = Boolean(selectedTable);
@@ -121,6 +127,17 @@ export function CisBrowsePanel({
             remixicon="RiRefreshLine"
             className={loading ? "animate-spin" : undefined}
           />
+        </Button>
+        <Button
+          type="button"
+          size="default"
+          disabled={!canEnter}
+          title={entryDisabledReason ?? undefined}
+          aria-label={t("entry.open")}
+          onClick={onOpenEntry}
+        >
+          <IconPlaceholder lucide="Plus" hugeicons="PlusSignIcon" remixicon="RiAddLine" />
+          {t("entry.open")}
         </Button>
       </form>
 

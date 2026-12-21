@@ -181,3 +181,185 @@ pub struct CisTableQueryResponse {
     pub page: u32,
     pub page_size: u32,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisRowIssue {
+    pub code: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl CisRowIssue {
+    pub fn new(
+        code: impl Into<String>,
+        message: impl Into<String>,
+        column: Option<impl Into<String>>,
+        detail: Option<impl Into<String>>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            column: column.map(Into::into),
+            detail: detail.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisParseModelsPayload {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisParsedModelToken {
+    pub index: usize,
+    pub raw: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisParseModelsResponse {
+    pub tokens: Vec<CisParsedModelToken>,
+    pub token_count: usize,
+    pub unique_count: usize,
+    pub duplicate_count: usize,
+    pub limit: usize,
+    pub exceeds_limit: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisSuggestMaterialCodesPayload {
+    pub profile_id: String,
+    pub table: String,
+    pub classification_id: i64,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisSuggestMaterialCodesResponse {
+    pub table: String,
+    pub code_prefix: String,
+    pub part_type_default: Option<String>,
+    pub schematic_prefix: Option<String>,
+    pub warnings: Vec<String>,
+    pub codes: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntryRowPayload {
+    #[serde(default)]
+    pub fields: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    pub skip: bool,
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default)]
+    pub cleared_fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntriesPayload {
+    pub profile_id: String,
+    pub table: String,
+    pub classification_id: i64,
+    pub rows: Vec<CisEntryRowPayload>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisCheckDuplicatesPayload {
+    pub profile_id: String,
+    pub table: String,
+    pub rows: Vec<CisEntryRowPayload>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisExistingMatch {
+    pub id: i64,
+    pub material_code: Option<String>,
+    pub mpn: Option<String>,
+    pub manufacturer: Option<String>,
+    pub schematic_part: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntryDuplicateInfo {
+    pub mpn_matches: Vec<CisExistingMatch>,
+    pub pair_matches: Vec<CisExistingMatch>,
+    pub material_code_matches: Vec<CisExistingMatch>,
+    pub schematic_part_matches: Vec<CisExistingMatch>,
+    pub batch_duplicate_fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntryRowResult {
+    pub index: usize,
+    pub client_id: Option<String>,
+    pub skipped: bool,
+    pub fields: serde_json::Map<String, serde_json::Value>,
+    pub errors: Vec<CisRowIssue>,
+    pub warnings: Vec<CisRowIssue>,
+    pub duplicates: CisEntryDuplicateInfo,
+    pub suggested_skip: bool,
+    pub material_code_suggested: bool,
+    pub schematic_part_suggested: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntriesPreviewResponse {
+    pub table: String,
+    pub charset: String,
+    pub classification: CisClassificationRow,
+    pub row_results: Vec<CisEntryRowResult>,
+    pub warnings: Vec<CisRowIssue>,
+    pub active_count: usize,
+    pub skipped_count: usize,
+    pub can_commit: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisCheckDuplicatesRowResult {
+    pub index: usize,
+    pub client_id: Option<String>,
+    pub duplicates: CisEntryDuplicateInfo,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisCheckDuplicatesResponse {
+    pub table: String,
+    pub rows: Vec<CisCheckDuplicatesRowResult>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntryInsertedRow {
+    pub index: usize,
+    pub client_id: Option<String>,
+    pub id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisEntriesCommitResponse {
+    pub table: String,
+    pub inserted_count: usize,
+    pub skipped_count: usize,
+    pub inserted: Vec<CisEntryInsertedRow>,
+}

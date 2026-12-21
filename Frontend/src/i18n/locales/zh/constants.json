@@ -142,8 +142,8 @@
     },
     "cisDb": {
       "title": "CIS 元件库",
-      "keyword": "器件库 · 数据库 · 只读浏览",
-      "description": "只读浏览 cadencelib 器件分类与数据表，管理本机加密连接配置；当前阶段仅支持 SELECT 查询。"
+      "keyword": "器件库 · 数据库 · 浏览与批量录入",
+      "description": "浏览 cadencelib 器件分类与数据表，管理本机加密连接配置；支持单条/批量粘贴新增（仅 INSERT，单次最多 10 条）。"
     }
   },
   "filters": {

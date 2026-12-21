@@ -1,9 +1,18 @@
 import { bindApiMethod } from "@/features/boomflow/api/transport";
 import type {
+  CisCheckDuplicatesPayload,
+  CisCheckDuplicatesResponse,
   CisClassificationResponse,
   CisConnectionInfo,
+  CisEntriesCommitResponse,
+  CisEntriesPayload,
+  CisEntriesPreviewResponse,
+  CisParseModelsPayload,
+  CisParseModelsResponse,
   CisProfileInfo,
   CisSaveProfilePayload,
+  CisSuggestMaterialCodesPayload,
+  CisSuggestMaterialCodesResponse,
   CisTableColumnsResponse,
   CisTableQueryPayload,
   CisTableQueryResponse
@@ -46,6 +55,41 @@ export const cisDbApi = {
     "cisDbQueryTable",
     {
       command: "cis_db_query_table",
+      argKey: "payload"
+    }
+  ),
+  cisDbParseModelInput: bindApiMethod<[CisParseModelsPayload], CisParseModelsResponse>(
+    "cisDbParseModelInput",
+    {
+      command: "cis_db_parse_model_input",
+      argKey: "payload"
+    }
+  ),
+  cisDbSuggestMaterialCodes: bindApiMethod<
+    [CisSuggestMaterialCodesPayload],
+    CisSuggestMaterialCodesResponse
+  >("cisDbSuggestMaterialCodes", {
+    command: "cis_db_suggest_material_codes",
+    argKey: "payload"
+  }),
+  cisDbCheckDuplicates: bindApiMethod<
+    [CisCheckDuplicatesPayload],
+    CisCheckDuplicatesResponse
+  >("cisDbCheckDuplicates", {
+    command: "cis_db_check_duplicates",
+    argKey: "payload"
+  }),
+  cisDbPreviewEntries: bindApiMethod<[CisEntriesPayload], CisEntriesPreviewResponse>(
+    "cisDbPreviewEntries",
+    {
+      command: "cis_db_preview_entries",
+      argKey: "payload"
+    }
+  ),
+  cisDbCommitEntries: bindApiMethod<[CisEntriesPayload], CisEntriesCommitResponse>(
+    "cisDbCommitEntries",
+    {
+      command: "cis_db_commit_entries",
       argKey: "payload"
     }
   )

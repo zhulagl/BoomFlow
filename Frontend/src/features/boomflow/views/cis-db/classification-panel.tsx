@@ -16,8 +16,8 @@ interface ClassificationPanelProps {
   tableCount: number;
   loading: boolean;
   error: string | null;
-  selectedTable: string | null;
-  onSelectTable: (table: string) => void;
+  selectedClassificationId: number | null;
+  onSelectClassification: (row: CisClassificationRow) => void;
 }
 
 export function CisClassificationPanel({
@@ -25,8 +25,8 @@ export function CisClassificationPanel({
   tableCount,
   loading,
   error,
-  selectedTable,
-  onSelectTable
+  selectedClassificationId,
+  onSelectClassification
 }: ClassificationPanelProps) {
   const { t } = useTranslation("cis-db");
   const [search, setSearch] = useState("");
@@ -104,7 +104,7 @@ export function CisClassificationPanel({
           <ItemGroup className="gap-1">
             {filteredRows.map((row) => {
               const missingTable = !row.actualTable;
-              const selected = Boolean(row.actualTable) && selectedTable === row.actualTable;
+              const selected = !missingTable && selectedClassificationId === row.id;
               return (
                 <Item
                   key={row.id}
@@ -122,7 +122,7 @@ export function CisClassificationPanel({
                     disabled={missingTable}
                     title={missingTable ? t("classificationMissingTable") : undefined}
                     onClick={() => {
-                      if (row.actualTable) onSelectTable(row.actualTable);
+                      if (row.actualTable) onSelectClassification(row);
                     }}
                   >
                     <ItemContent className="min-w-0">

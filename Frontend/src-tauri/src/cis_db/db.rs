@@ -66,14 +66,22 @@ pub fn map_mysql_error(err: mysql::Error) -> CommandError {
                 1044 => "CIS_DB_ACCESS_DENIED",
                 1049 => "CIS_DB_UNKNOWN_DATABASE",
                 1062 => "CIS_DB_DUPLICATE_KEY",
+                1142 | 1143 => "CIS_DB_WRITE_DENIED",
+                1290 => "CIS_DB_WRITE_DENIED",
                 1366 => "CIS_DB_CHARSET_OR_VALUE_ERROR",
                 1406 => "CIS_DB_VALUE_TOO_LONG",
                 _ => "CIS_DB_SERVER_ERROR",
             };
+            let message = match code {
+                "CIS_DB_WRITE_DENIED" => {
+                    "当前数据库账号没有写入权限（需要 SELECT + INSERT 权限）。".to_string()
+                }
+                _ => format!("数据库错误 {}: {}", server.code, server.message),
+            };
             CommandError::new(
                 code,
-                format!("数据库错误 {}: {}", server.code, server.message),
-                format!("SQLSTATE {}", server.state),
+                message,
+                format!("SQLSTATE {} · {}", server.state, server.message),
             )
         }
         mysql::Error::IoError(io) => CommandError::new(

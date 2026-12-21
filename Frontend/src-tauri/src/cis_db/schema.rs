@@ -144,6 +144,56 @@ fn parse_enum_values(column_type: &str) -> Vec<String> {
     values
 }
 
+/// MariaDB 10.2.7+ returns string defaults as quoted SQL literals and DEFAULT NULL as `NULL`.
+fn decode_column_default(value: &Value) -> Option<String> {
+    match value {
+        Value::NULL => None,
+        _ => {
+            let raw = encoding::mysql_value_to_text(value)?;
+            let trimmed = raw.trim();
+            if trimmed.eq_ignore_ascii_case("NULL") {
+                return None;
+            }
+            if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
+                return Some(unescape_mysql_string_literal(
+                    &trimmed[1..trimmed.len() - 1],
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+    }
+}
+
+fn unescape_mysql_string_literal(inner: &str) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' if chars.peek() == Some(&'\'') => {
+                out.push('\'');
+                chars.next();
+            }
+            '\\' => match chars.next() {
+                Some('0') => out.push('\0'),
+                Some('b') => out.push('\u{0008}'),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('Z') => out.push('\u{001A}'),
+                Some('\\') => out.push('\\'),
+                Some('\'') => out.push('\''),
+                Some('"') => out.push('"'),
+                Some('%') => out.push_str("\\%"),
+                Some('_') => out.push_str("\\_"),
+                Some(other) => out.push(other),
+                None => out.push('\\'),
+            },
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumnMeta>> {
     let rows: Vec<Row> = conn
         .exec(
@@ -167,7 +217,9 @@ pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumn
         let nullable = row_text(row, 3)
             .map(|value| value.eq_ignore_ascii_case("YES"))
             .unwrap_or(false);
-        let default_value = row_text(row, 4);
+        let default_value = row
+            .as_ref(4)
+            .and_then(decode_column_default);
         let extra = row_text(row, 5).unwrap_or_default();
         let column_key = row_text(row, 6).unwrap_or_default();
         let character_set = row_text(row, 7);
@@ -213,5 +265,56 @@ mod tests {
             vec!["a'b", "c"]
         );
         assert!(parse_enum_values("varchar(20)").is_empty());
+    }
+
+    #[test]
+    fn decodes_mariadb_column_default_literals() {
+        let bytes = |text: &str| Value::Bytes(text.as_bytes().to_vec());
+        assert_eq!(decode_column_default(&Value::NULL), None);
+        assert_eq!(decode_column_default(&bytes("NULL")), None);
+        assert_eq!(
+            decode_column_default(&bytes("'NULL'")),
+            Some("NULL".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("'必填'")),
+            Some("必填".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("'SMD'")),
+            Some("SMD".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes(r"'res\\res'")),
+            Some(r"res\res".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes(r"'\\硬件\\器件资料库\\14-IC类'")),
+            Some(r"\硬件\器件资料库\14-IC类".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("'It''s'")),
+            Some("It's".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes(r"'It\'s'")),
+            Some("It's".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("''")),
+            Some(String::new())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("'a\\nb'")),
+            Some("a\nb".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("0")),
+            Some("0".to_string())
+        );
+        assert_eq!(
+            decode_column_default(&bytes("current_timestamp()")),
+            Some("current_timestamp()".to_string())
+        );
     }
 }

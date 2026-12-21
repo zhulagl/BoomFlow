@@ -3,6 +3,10 @@ mod classification;
 mod db;
 mod dpapi;
 mod encoding;
+mod entry;
+mod fields;
+mod material_code;
+mod model_input;
 mod models;
 mod profiles;
 mod schema;
@@ -15,8 +19,11 @@ use crate::error::{CommandError, CommandResult};
 use crate::util::run_blocking_command;
 
 use models::{
-    CisClassificationResponse, CisConnectionInfo, CisDeleteProfilePayload, CisProfileInfo,
-    CisProfileRefPayload, CisQueryTablePayload, CisSaveProfilePayload, CisTableColumnsPayload,
+    CisCheckDuplicatesPayload, CisCheckDuplicatesResponse, CisClassificationResponse,
+    CisConnectionInfo, CisDeleteProfilePayload, CisEntriesCommitResponse, CisEntriesPayload,
+    CisEntriesPreviewResponse, CisParseModelsPayload, CisParseModelsResponse, CisProfileInfo,
+    CisProfileRefPayload, CisQueryTablePayload, CisSaveProfilePayload,
+    CisSuggestMaterialCodesPayload, CisSuggestMaterialCodesResponse, CisTableColumnsPayload,
     CisTableColumnsResponse, CisTableQueryResponse, CisTestConnectionPayload,
 };
 
@@ -123,6 +130,72 @@ pub async fn cis_db_query_table(
     .await
 }
 
+#[tauri::command]
+pub async fn cis_db_parse_model_input(payload: Value) -> CommandResult<CisParseModelsResponse> {
+    let payload: CisParseModelsPayload = parse_payload(payload)?;
+    Ok(model_input::parse_payload(payload))
+}
+
+#[tauri::command]
+pub async fn cis_db_suggest_material_codes(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisSuggestMaterialCodesResponse> {
+    let payload: CisSuggestMaterialCodesPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        entry::suggest_material_codes(&profile, &password, payload)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_check_duplicates(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisCheckDuplicatesResponse> {
+    let payload: CisCheckDuplicatesPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        entry::check_duplicates(&profile, &password, payload)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_preview_entries(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisEntriesPreviewResponse> {
+    let payload: CisEntriesPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        entry::preview_entries(&profile, &password, payload)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_commit_entries(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisEntriesCommitResponse> {
+    let payload: CisEntriesPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        entry::commit_entries(&profile, &password, payload)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod live_probe_tests {
     use super::*;
@@ -200,6 +273,64 @@ mod live_probe_tests {
             .iter()
             .find(|column| column.name == "Part_Type")
             .expect("Part_Type column");
-        assert_eq!(part_type.enum_values, vec!["TVS", "ESD"]);
+        // Live cadencelib currently exposes 电压保护.Part_Type as varchar(255), not enum.
+        assert!(part_type.enum_values.is_empty());
+        assert_eq!(part_type.column_type, "varchar(255)");
+        assert_eq!(part_type.default_value, None);
+        let protection_default = |name: &str| {
+            columns
+                .columns
+                .iter()
+                .find(|column| column.name == name)
+                .and_then(|column| column.default_value.clone())
+        };
+        assert_eq!(protection_default("原厂料号").as_deref(), Some("NC"));
+        assert_eq!(
+            protection_default("Schematic_Part").as_deref(),
+            Some(r"TVS\TVS_1")
+        );
+        assert_eq!(protection_default("规格书"), None);
+
+        let ic_columns =
+            browse::list_table_columns(&profile, &password, "ic").expect("list columns ic");
+        let ic_default = |name: &str| {
+            ic_columns
+                .columns
+                .iter()
+                .find(|column| column.name == name)
+                .and_then(|column| column.default_value.clone())
+        };
+        assert_eq!(ic_default("物料编码"), None);
+        assert_eq!(ic_default("Schematic_Part"), None);
+        assert_eq!(ic_default("Part_Type").as_deref(), Some("必填"));
+        assert_eq!(ic_default("厂家").as_deref(), Some("必填"));
+        assert_eq!(
+            ic_default("安装方式").as_deref(),
+            Some("表贴 / 插件 / 人工")
+        );
+        assert_eq!(ic_default("立创料号").as_deref(), Some("NC"));
+        assert_eq!(ic_default("描述").as_deref(), Some("NULL"));
+        assert_eq!(
+            ic_default("规格书").as_deref(),
+            Some(r"\硬件\器件资料库\14-IC类")
+        );
+
+        let res_columns =
+            browse::list_table_columns(&profile, &password, "电阻").expect("list columns 电阻");
+        let res_default = |name: &str| {
+            res_columns
+                .columns
+                .iter()
+                .find(|column| column.name == name)
+                .and_then(|column| column.default_value.clone())
+        };
+        assert_eq!(
+            res_default("物料编码").as_deref(),
+            Some("01.02.00.0000")
+        );
+        assert_eq!(res_default("Schematic_Part").as_deref(), Some(r"res\res"));
+        assert_eq!(res_default("安装方式").as_deref(), Some("SMD"));
+        assert_eq!(res_default("原厂料号").as_deref(), Some("NC"));
+        assert_eq!(res_default("规格书"), None);
     }
 }
