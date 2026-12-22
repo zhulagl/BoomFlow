@@ -8,6 +8,8 @@ import enConstants from "./locales/en/constants.json";
 import enHeaderFooter from "./locales/en/header-footer.json";
 import enHome from "./locales/en/home.json";
 import enSilkTool from "./locales/en/silk-tool.json";
+import enAutoRefdes from "./locales/en/auto-refdes.json";
+import enRouteCopy from "./locales/en/route-copy.json";
 import enCalculator from "./locales/en/calculator.json";
 import enAutoVia from "./locales/en/auto-via.json";
 import enDiffViaKeepout from "./locales/en/diff-via-keepout.json";
@@ -25,6 +27,7 @@ import enCaptureOffpage from "./locales/en/capture-offpage.json";
 import enCaptureReannotate from "./locales/en/capture-reannotate.json";
 import enCapturePartAnnotation from "./locales/en/capture-part-annotation.json";
 import enCapturePropertyManager from "./locales/en/capture-property-manager.json";
+import enCaptureHoverTooltip from "./locales/en/capture-hover-tooltip.json";
 import enCisDb from "./locales/en/cis-db.json";
 import enLibraryCreator from "./locales/en/library-creator.json";
 import enCustomSkill from "./locales/en/custom-skill.json";
@@ -43,6 +46,8 @@ import zhConstants from "./locales/zh/constants.json";
 import zhHeaderFooter from "./locales/zh/header-footer.json";
 import zhHome from "./locales/zh/home.json";
 import zhSilkTool from "./locales/zh/silk-tool.json";
+import zhAutoRefdes from "./locales/zh/auto-refdes.json";
+import zhRouteCopy from "./locales/zh/route-copy.json";
 import zhCalculator from "./locales/zh/calculator.json";
 import zhAutoVia from "./locales/zh/auto-via.json";
 import zhDiffViaKeepout from "./locales/zh/diff-via-keepout.json";
@@ -60,6 +65,7 @@ import zhCaptureOffpage from "./locales/zh/capture-offpage.json";
 import zhCaptureReannotate from "./locales/zh/capture-reannotate.json";
 import zhCapturePartAnnotation from "./locales/zh/capture-part-annotation.json";
 import zhCapturePropertyManager from "./locales/zh/capture-property-manager.json";
+import zhCaptureHoverTooltip from "./locales/zh/capture-hover-tooltip.json";
 import zhCisDb from "./locales/zh/cis-db.json";
 import zhLibraryCreator from "./locales/zh/library-creator.json";
 import zhCustomSkill from "./locales/zh/custom-skill.json";
@@ -103,6 +109,8 @@ i18n.use(initReactI18next).init({
       "header-footer": enHeaderFooter,
       home: enHome,
       "silk-tool": enSilkTool,
+      "auto-refdes": enAutoRefdes,
+      "route-copy": enRouteCopy,
       calculator: enCalculator,
       "auto-via": enAutoVia,
       "diff-via-keepout": enDiffViaKeepout,
@@ -120,6 +128,7 @@ i18n.use(initReactI18next).init({
       "capture-reannotate": enCaptureReannotate,
       "capture-part-annotation": enCapturePartAnnotation,
       "capture-property-manager": enCapturePropertyManager,
+      "capture-hover-tooltip": enCaptureHoverTooltip,
       "cis-db": enCisDb,
       "library-creator": enLibraryCreator,
       "custom-skill": enCustomSkill,
@@ -139,6 +148,8 @@ i18n.use(initReactI18next).init({
       "header-footer": zhHeaderFooter,
       home: zhHome,
       "silk-tool": zhSilkTool,
+      "auto-refdes": zhAutoRefdes,
+      "route-copy": zhRouteCopy,
       calculator: zhCalculator,
       "auto-via": zhAutoVia,
       "diff-via-keepout": zhDiffViaKeepout,
@@ -156,6 +167,7 @@ i18n.use(initReactI18next).init({
       "capture-reannotate": zhCaptureReannotate,
       "capture-part-annotation": zhCapturePartAnnotation,
       "capture-property-manager": zhCapturePropertyManager,
+      "capture-hover-tooltip": zhCaptureHoverTooltip,
       "cis-db": zhCisDb,
       "library-creator": zhLibraryCreator,
       "custom-skill": zhCustomSkill,
