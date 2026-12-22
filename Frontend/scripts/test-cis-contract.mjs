@@ -23,7 +23,7 @@ assert.deepEqual(
   registeredCommands,
   "frontend CIS API commands must match lib.rs invoke_handler registrations"
 );
-assert.equal(frontendCommands.length, 16, "expected 16 CIS Tauri commands");
+assert.equal(frontendCommands.length, 26, "expected 26 CIS Tauri commands");
 
 for (const command of frontendCommands) {
   assert.ok(

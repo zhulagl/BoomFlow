@@ -33,7 +33,7 @@ import { CisBrowsePanel } from "./browse-panel";
 import { exportCisTableFile } from "./cis-db-export";
 import type { CisExportFormat } from "./cis-db-export";
 import { CisClassificationPanel } from "./classification-panel";
-import { CisEntryDialog } from "./entry-dialog";
+import { CisGateEntryDialog } from "./gate-entry-dialog";
 import { CisProfileDialog } from "./profile-dialog";
 import { CisStorageSettingsDialog } from "./storage-settings-dialog";
 
@@ -706,7 +706,7 @@ export function CisDbView() {
       />
 
       {entryOpen && selectedProfile && selectedClassification && selectedTable ? (
-        <CisEntryDialog
+        <CisGateEntryDialog
           profile={selectedProfile}
           classification={selectedClassification}
           table={selectedTable}

@@ -2308,7 +2308,7 @@ fn normalize_validate_template(template: &mut FcTemplate) -> CommandResult<()> {
 
 // -- Template persistence ---------------------------------------------------
 
-fn template_dir(app: &AppHandle) -> CommandResult<PathBuf> {
+pub(crate) fn template_dir(app: &AppHandle) -> CommandResult<PathBuf> {
     Ok(portable::app_data_dir(app)?
         .join("templates")
         .join("footprint-check"))
@@ -2594,7 +2594,7 @@ fn load_index(dir: &Path) -> CommandResult<FcTemplateIndex> {
     })
 }
 
-fn list_templates_in(dir: &Path) -> CommandResult<Vec<FcTemplateSummary>> {
+pub(crate) fn list_templates_in(dir: &Path) -> CommandResult<Vec<FcTemplateSummary>> {
     let mut index = load_index(dir)?;
     if index
         .templates
@@ -2607,7 +2607,7 @@ fn list_templates_in(dir: &Path) -> CommandResult<Vec<FcTemplateSummary>> {
     Ok(index.templates)
 }
 
-fn get_template_in(dir: &Path, id: &str) -> CommandResult<FcTemplate> {
+pub(crate) fn get_template_in(dir: &Path, id: &str) -> CommandResult<FcTemplate> {
     validate_template_id(id)?;
     let path = template_file_path(dir, id);
     if !path.is_file() {
@@ -10756,6 +10756,439 @@ fn evaluate_group(
         overlay_review,
         manual_distances,
     })
+}
+
+
+// -- CIS library-scope footprint adapter -------------------------------------
+
+pub(crate) struct CisLibraryFootprintEval {
+    pub group: FcFootprintGroup,
+    pub result: FcGroupResult,
+}
+
+const CIS_LIBRARY_INAPPLICABLE_KEYS: &[&str] = &[
+    "refdesSilkPresent",
+    "refdesAssemblyPresent",
+    "refdesTextMatchesRefdes",
+    "refdesTextHeight",
+    "refdesTextLineWidth",
+    "refdesRotation",
+    "refdesPlacement",
+    "refdesInsidePlaceBound",
+    "refdesPadClearance",
+];
+
+pub(crate) fn cis_list_templates(app: &AppHandle) -> CommandResult<Vec<FcTemplateSummary>> {
+    let dir = template_dir(app)?;
+    list_templates_in(&dir)
+}
+
+pub(crate) fn cis_get_template(app: &AppHandle, id: &str) -> CommandResult<FcTemplate> {
+    let dir = template_dir(app)?;
+    get_template_in(&dir, id)
+}
+
+fn cis_aggregate_library_status(statuses: impl IntoIterator<Item = String>) -> String {
+    let mut best = "pass";
+    let mut any = false;
+    for status in statuses {
+        let normalized = trim_lower(&status);
+        if normalized == "not_applicable" {
+            continue;
+        }
+        any = true;
+        if status_rank(&normalized) > status_rank(best) {
+            best = match normalized.as_str() {
+                "fail" => "fail",
+                "review" => "review",
+                "unable" => "unable",
+                "not_checked" => "not_checked",
+                "pass" => "pass",
+                _ => "not_checked",
+            };
+        }
+    }
+    if any {
+        best.to_string()
+    } else {
+        "not_checked".to_string()
+    }
+}
+
+fn cis_pad_figure(pad: &crate::lcsc::ir::PadIr) -> String {
+    use crate::lcsc::ir::PadShape;
+    match &pad.shape {
+        PadShape::Circle => "CIRCLE".to_string(),
+        PadShape::Oblong => {
+            if pad.height_mm > pad.width_mm {
+                "OBLONG_Y".to_string()
+            } else {
+                "OBLONG_X".to_string()
+            }
+        }
+        PadShape::Rect => {
+            if (pad.width_mm - pad.height_mm).abs() < 0.005 {
+                "SQUARE".to_string()
+            } else {
+                "RECTANGLE".to_string()
+            }
+        }
+        PadShape::Polygon { .. } => "SHAPE".to_string(),
+    }
+}
+
+fn cis_geometry_line_segment(
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    width: f64,
+) -> FcGeomSegment {
+    FcGeomSegment {
+        kind: "line".to_string(),
+        x1_mm: x1,
+        y1_mm: y1,
+        x2_mm: x2,
+        y2_mm: y2,
+        width_mm: width,
+        is_circle: false,
+        center_x_mm: None,
+        center_y_mm: None,
+        radius_mm: None,
+    }
+}
+
+fn cis_geometry_object_from_ir(index: usize, graphic: &crate::lcsc::ir::FootprintGraphic) -> Option<FcGeometryObject> {
+    use crate::lcsc::ir::{FootprintGraphic, FootprintLayer};
+    let layer_name = |layer: FootprintLayer| -> Option<&'static str> {
+        match layer {
+            FootprintLayer::SilkTop => Some("PACKAGE GEOMETRY/SILKSCREEN_TOP"),
+            FootprintLayer::AssemblyTop => Some("PACKAGE GEOMETRY/ASSEMBLY_TOP"),
+            FootprintLayer::PlaceBoundTop => Some("PACKAGE GEOMETRY/PLACE_BOUND_TOP"),
+            _ => None,
+        }
+    };
+    let id = format!("ir_geom_{}", index + 1);
+    match graphic {
+        FootprintGraphic::Polyline { layer, width_mm, points } => {
+            let layer = layer_name(*layer)?;
+            if points.len() < 2 {
+                return None;
+            }
+            let mut min_x = f64::INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for point in points {
+                min_x = min_x.min(point[0]);
+                min_y = min_y.min(point[1]);
+                max_x = max_x.max(point[0]);
+                max_y = max_y.max(point[1]);
+            }
+            let half = width_mm.max(0.0) / 2.0;
+            let segments: Vec<FcGeomSegment> = points
+                .windows(2)
+                .map(|pair| {
+                    cis_geometry_line_segment(
+                        pair[0][0],
+                        pair[0][1],
+                        pair[1][0],
+                        pair[1][1],
+                        *width_mm,
+                    )
+                })
+                .collect();
+            Some(FcGeometryObject {
+                id,
+                layer: layer.to_string(),
+                side: "TOP".to_string(),
+                object_kind: "track".to_string(),
+                bbox: FcBBox {
+                    min_x_mm: min_x - half,
+                    min_y_mm: min_y - half,
+                    max_x_mm: max_x + half,
+                    max_y_mm: max_y + half,
+                },
+                segment_count: segments.len(),
+                segments,
+                truncated: false,
+                shape_only: false,
+                is_circle: false,
+            })
+        }
+        FootprintGraphic::Circle { layer, cx_mm, cy_mm, radius_mm, width_mm } => {
+            let layer = layer_name(*layer)?;
+            if *radius_mm <= 0.0001 {
+                return None;
+            }
+            let half = width_mm.max(0.0) / 2.0;
+            let extent = radius_mm + half;
+            let segment = FcGeomSegment {
+                kind: "arc".to_string(),
+                x1_mm: cx_mm + radius_mm,
+                y1_mm: *cy_mm,
+                x2_mm: cx_mm + radius_mm,
+                y2_mm: *cy_mm,
+                width_mm: width_mm.max(0.0),
+                is_circle: true,
+                center_x_mm: Some(*cx_mm),
+                center_y_mm: Some(*cy_mm),
+                radius_mm: Some(*radius_mm),
+            };
+            Some(FcGeometryObject {
+                id,
+                layer: layer.to_string(),
+                side: "TOP".to_string(),
+                object_kind: "circle".to_string(),
+                bbox: FcBBox {
+                    min_x_mm: cx_mm - extent,
+                    min_y_mm: cy_mm - extent,
+                    max_x_mm: cx_mm + extent,
+                    max_y_mm: cy_mm + extent,
+                },
+                segments: vec![segment],
+                segment_count: 1,
+                truncated: false,
+                shape_only: false,
+                is_circle: true,
+            })
+        }
+        FootprintGraphic::Polygon { layer, points, filled } => {
+            let layer = layer_name(*layer)?;
+            if points.len() < 3 {
+                return None;
+            }
+            let mut min_x = f64::INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for point in points {
+                min_x = min_x.min(point[0]);
+                min_y = min_y.min(point[1]);
+                max_x = max_x.max(point[0]);
+                max_y = max_y.max(point[1]);
+            }
+            let mut segments = Vec::new();
+            for index in 0..points.len() {
+                let a = points[index];
+                let b = points[(index + 1) % points.len()];
+                segments.push(cis_geometry_line_segment(
+                    a[0],
+                    a[1],
+                    b[0],
+                    b[1],
+                    0.0,
+                ));
+            }
+            Some(FcGeometryObject {
+                id,
+                layer: layer.to_string(),
+                side: "TOP".to_string(),
+                object_kind: if *filled { "polygon" } else { "polyline" }.to_string(),
+                bbox: FcBBox {
+                    min_x_mm: min_x,
+                    min_y_mm: min_y,
+                    max_x_mm: max_x,
+                    max_y_mm: max_y,
+                },
+                segment_count: segments.len(),
+                segments,
+                truncated: false,
+                shape_only: false,
+                is_circle: false,
+            })
+        }
+    }
+}
+
+pub(crate) fn cis_build_library_group(
+    footprint_name: &str,
+    ir: &crate::lcsc::LcscComponentIr,
+    model3d_present: bool,
+) -> FcFootprintGroup {
+    use crate::lcsc::ir::{DrillKind, PadLayer};
+
+    let mut pins: Vec<SkillPin> = Vec::new();
+    for pad in &ir.footprint.pads {
+        let (hole_type, drill_diameter_mm, drill_width_mm, drill_height_mm, plating) =
+            match &pad.drill {
+                None => (String::new(), 0.0, 0.0, 0.0, String::new()),
+                Some(drill) => {
+                    let plated = if drill.plated { "PLATED" } else { "NON_PLATED" };
+                    match drill.kind {
+                        DrillKind::Circle => (
+                            "CIRCLE_DRILL".to_string(),
+                            drill.diameter_mm,
+                            0.0,
+                            0.0,
+                            plated.to_string(),
+                        ),
+                        DrillKind::OvalSlot | DrillKind::RectSlot => {
+                            let normalized = ((drill.slot_rotation_deg % 180.0) + 180.0) % 180.0;
+                            let vertical = (normalized - 90.0).abs() < 45.0;
+                            let (width, height) = if vertical {
+                                (drill.diameter_mm, drill.slot_length_mm)
+                            } else {
+                                (drill.slot_length_mm, drill.diameter_mm)
+                            };
+                            let hole_type = if matches!(drill.kind, DrillKind::RectSlot) {
+                                "RECTANGLE_SLOT"
+                            } else {
+                                "OVAL_SLOT"
+                            };
+                            (
+                                hole_type.to_string(),
+                                drill.diameter_mm,
+                                width,
+                                height,
+                                plated.to_string(),
+                            )
+                        }
+                    }
+                }
+            };
+        let unnumbered = pad.number.trim().is_empty();
+        let is_mechanical = unnumbered && !pad.is_thermal_pad;
+        let is_through = matches!(pad.layer, PadLayer::Multi) || pad.drill.is_some();
+        let pad_valid = pad.width_mm > 0.005 && pad.height_mm > 0.005 && !is_mechanical;
+        let padstack = if pad.padstack_name.trim().is_empty() {
+            format!("ir_pad_{}", pins.len() + 1)
+        } else {
+            pad.padstack_name.clone()
+        };
+        pins.push(SkillPin {
+            number: pad.number.trim().to_string(),
+            padstack,
+            x_mm: pad.x_mm,
+            y_mm: pad.y_mm,
+            rotation_deg: pad.rotation_deg,
+            is_through,
+            is_mechanical,
+            pad_width_mm: pad.width_mm,
+            pad_height_mm: pad.height_mm,
+            pad_figure: cis_pad_figure(pad),
+            pad_valid,
+            hole_type,
+            drill_diameter_mm,
+            drill_width_mm,
+            drill_height_mm,
+            plating,
+            padstack_usage: if pad.drill.is_some() {
+                "PTH".to_string()
+            } else {
+                "SMD".to_string()
+            },
+        });
+    }
+    for hole in &ir.footprint.holes {
+        pins.push(SkillPin {
+            number: String::new(),
+            padstack: if hole.padstack_name.trim().is_empty() {
+                "npth_hole".to_string()
+            } else {
+                hole.padstack_name.clone()
+            },
+            x_mm: hole.x_mm,
+            y_mm: hole.y_mm,
+            rotation_deg: 0.0,
+            is_through: true,
+            is_mechanical: true,
+            pad_width_mm: 0.0,
+            pad_height_mm: 0.0,
+            pad_figure: String::new(),
+            pad_valid: false,
+            hole_type: "CIRCLE_DRILL".to_string(),
+            drill_diameter_mm: hole.diameter_mm,
+            drill_width_mm: 0.0,
+            drill_height_mm: 0.0,
+            plating: "NON_PLATED".to_string(),
+            padstack_usage: "MECHANICAL_HOLE".to_string(),
+        });
+    }
+
+    let package_geometry: Vec<FcGeometryObject> = ir
+        .footprint
+        .graphics
+        .iter()
+        .enumerate()
+        .filter_map(|(index, graphic)| cis_geometry_object_from_ir(index, graphic))
+        .collect();
+
+    let model3d = if model3d_present {
+        match &ir.step_model {
+            Some(step) => FcModel3d {
+                available: true,
+                present: true,
+                envelope_x_mm: (step.width_mm > 0.0).then_some(step.width_mm),
+                envelope_y_mm: (step.height_mm > 0.0).then_some(step.height_mm),
+                envelope_z_mm: step.model_height_mm.filter(|value| *value > 0.0),
+                offset_x_mm: Some(step.offset_x_mm),
+                offset_y_mm: Some(step.offset_y_mm),
+                offset_z_mm: Some(step.offset_z_mm),
+                rotation_deg: Some(step.rotation_z_deg),
+                scale: Some(1.0),
+                reason_code: String::new(),
+                reason_detail: String::new(),
+                source: "lcsc_ir".to_string(),
+            },
+            None => FcModel3d::default(),
+        }
+    } else {
+        FcModel3d {
+            reason_detail: "3D model is not staged for this candidate.".to_string(),
+            ..FcModel3d::default()
+        }
+    };
+
+    let skill_group = SkillGroup {
+        footprint_name: if footprint_name.trim().is_empty() {
+            ir.footprint_name.clone()
+        } else {
+            footprint_name.trim().to_string()
+        },
+        symbol_name: ir.symbol_name.clone(),
+        representative_x_mm: 0.0,
+        representative_y_mm: 0.0,
+        representative_rotation_deg: 0.0,
+        representative_mirrored: false,
+        instances: Vec::new(),
+        pins,
+        package_geometry,
+        model3d,
+    };
+    build_group_from_skill(&skill_group)
+}
+
+pub(crate) fn cis_evaluate_library_group(
+    footprint_name: &str,
+    template: Option<&FcTemplate>,
+    ir: &crate::lcsc::LcscComponentIr,
+    model3d_present: bool,
+) -> CommandResult<CisLibraryFootprintEval> {
+    let group = cis_build_library_group(footprint_name, ir, model3d_present);
+    let mut result = evaluate_group(&group, template, None, None, None, None)?;
+    for comparison in &mut result.comparisons {
+        let board_scope = if comparison.key == "pinCount" || comparison.key == "mountType" {
+            false
+        } else {
+            comparison.category == FC_CATEGORY_REFDES
+                || CIS_LIBRARY_INAPPLICABLE_KEYS.contains(&comparison.key.as_str())
+        };
+        if board_scope {
+            comparison.status = "not_applicable".to_string();
+            comparison.auto_status = "not_applicable".to_string();
+            comparison.reason_code = "library_scope_not_applicable".to_string();
+            comparison.reason_detail = String::new();
+        }
+    }
+    result.warnings.retain(|warning| warning.category != FC_CATEGORY_REFDES);
+    result.auto_status = cis_aggregate_library_status(
+        result.comparisons.iter().map(|comparison| comparison.auto_status.clone()),
+    );
+    result.status = cis_aggregate_library_status(
+        result.comparisons.iter().map(|comparison| comparison.status.clone()),
+    );
+    Ok(CisLibraryFootprintEval { group, result })
 }
 
 fn evaluate_report_for_snapshot(

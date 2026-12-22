@@ -4300,6 +4300,439 @@ export interface CisAutofillProgressEvent {
   done: boolean;
 }
 
+// ── CIS 四步式入库门禁 ──
+
+export interface CisGateProfile {
+  id: string;
+  name: string;
+  table: string;
+  classificationId: number | null;
+  datasheetRequired: boolean;
+  requireArchivePath: boolean;
+  footprintCheckRequired: boolean;
+  footprintTemplateRequired: boolean;
+  allowNonCriticalException: boolean;
+  allowDatasheetArchiveException: boolean;
+  requiredCheckKeys: string[];
+  version: number;
+}
+
+export interface CisGateProfilesResponse {
+  builtin: CisGateProfile[];
+  overrides: CisGateProfile[];
+}
+
+export interface CisGateClassification {
+  id: number;
+  table: string;
+  codePrefix: string;
+  majorCategory: string;
+  minorCategory: string;
+  materialName: string;
+  nasDir: string | null;
+  remark: string | null;
+}
+
+export interface CisDraftInput {
+  mpn: string;
+  manufacturer: string | null;
+  lcscCode: string | null;
+  source: string;
+  selectedCandidateId: string | null;
+  manualDatasheetPath: string | null;
+  preferredFootprintName: string | null;
+}
+
+export interface CisGateFieldSource {
+  field: string;
+  origin: string;
+  basis: string;
+  label: string;
+  evidence: string | null;
+  requiresDatasheetConfirmation: boolean;
+}
+
+export type CisGateIssue = CisRowIssue;
+
+export interface CisGateFootprintCandidate {
+  name: string;
+  nameKey: string;
+  draPath: string | null;
+  psmPath: string | null;
+  pinCount: number | null;
+  geometryConfirmed: boolean;
+  matchKind: string;
+}
+
+export interface CisGateFootprintMatch {
+  status: string;
+  requestedName: string;
+  generatedName: string;
+  selectedName: string | null;
+  expectedPinCount: number | null;
+  candidates: CisGateFootprintCandidate[];
+  message: string;
+}
+
+export interface CisGateDatasheetSuggestion {
+  fieldValue: string | null;
+  status: string;
+  message: string;
+  length: number | null;
+  maxLength: number | null;
+}
+
+export interface CisGateCandidate {
+  candidateId: string;
+  lcscCode: string;
+  mpn: string;
+  manufacturer: string;
+  name: string;
+  packageName: string;
+  description: string;
+  catalogName: string;
+  datasheetUrl: string | null;
+  productUrl: string | null;
+  price: number | null;
+  stock: number | null;
+  exactMatch: boolean;
+  installMethod: string | null;
+  fields: Record<string, string>;
+  fieldSources: Record<string, CisGateFieldSource>;
+  datasheetSuggestion: CisGateDatasheetSuggestion | null;
+  footprintMatch: CisGateFootprintMatch | null;
+  warnings: CisGateIssue[];
+}
+
+export interface CisGateExistingMatch {
+  id: number;
+  materialCode: string | null;
+  mpn: string | null;
+  manufacturer: string | null;
+  schematicPart: string | null;
+}
+
+export interface CisGateDuplicateInfo {
+  mpnMatches: CisGateExistingMatch[];
+  pairMatches: CisGateExistingMatch[];
+  materialCodeMatches: CisGateExistingMatch[];
+  schematicPartMatches: CisGateExistingMatch[];
+  batchDuplicateFields: string[];
+}
+
+export interface CisDraftDatasheet {
+  status: string;
+  url: string | null;
+  lcscCode: string | null;
+  stagedPath: string | null;
+  localPath: string | null;
+  relativePath: string | null;
+  fieldValue: string | null;
+  message: string;
+  detail: string | null;
+  sha256: string | null;
+  sizeBytes: number | null;
+  planStatus: string | null;
+  archiveStatus: string | null;
+  archiveTarget: string | null;
+  archiveMessage: string | null;
+}
+
+export interface CisDraftFootprintFile {
+  path: string;
+  relativePath: string;
+  kind: string;
+  sizeBytes: number;
+  sha256: string;
+  promote: boolean;
+}
+
+export interface CisDraftGeometrySummary {
+  source: string;
+  basisMessage: string;
+  pinCount: number;
+  padCount: number;
+  holeCount: number;
+  graphicCount: number;
+  silkObjectCount: number;
+  assemblyObjectCount: number;
+  placeBoundObjectCount: number;
+  model3dPresent: boolean;
+  totalWidthMm: number;
+  totalHeightMm: number;
+  geometryHash: string | null;
+}
+
+export interface CisDraftFootprint {
+  requestedName: string;
+  generatedName: string;
+  selectedName: string | null;
+  pinCountExpected: number | null;
+  matchStatus: string;
+  source: string;
+  matchMessage: string;
+  candidates: CisGateFootprintCandidate[];
+  stagingDir: string | null;
+  files: CisDraftFootprintFile[];
+  generationStatus: string;
+  generationMessage: string | null;
+  cadenceVersion: string | null;
+  needsPromotion: boolean;
+  geometry: CisDraftGeometrySummary;
+  irSnapshotPath: string | null;
+  geometrySnapshotPath: string | null;
+  message: string;
+}
+
+export interface CisGateTemplateCandidate {
+  id: string;
+  name: string;
+  footprintName: string;
+  updatedAt: number;
+  parameterCount: number;
+}
+
+export interface CisDraftTemplateBinding {
+  status: string;
+  templateId: string | null;
+  templateName: string | null;
+  templateUpdatedAt: number | null;
+  templateFingerprint: string | null;
+  candidates: CisGateTemplateCandidate[];
+  message: string;
+}
+
+export interface CisManualConfirmation {
+  key: string;
+  reason: string;
+  confirmedAt: number;
+}
+
+export interface CisGateArchiveResult {
+  status: string;
+  fieldValue: string | null;
+  targetPath: string | null;
+  message: string;
+  detail: string | null;
+  sha256: string | null;
+}
+
+export interface CisGatePromotionResult {
+  status: string;
+  promotedFiles: string[];
+  rolledBackFiles: string[];
+  message: string;
+}
+
+export interface CisGateCommitItemResult {
+  draftId: string;
+  mpn: string;
+  status: string;
+  insertedId: number | null;
+  table: string;
+  datasheetArchive: CisGateArchiveResult | null;
+  promotion: CisGatePromotionResult | null;
+  auditPath: string | null;
+  severeWarnings: string[];
+  committedAt: number;
+  inputFingerprint: string;
+  templateId: string | null;
+  templateFingerprint: string | null;
+  manualConfirmations: CisManualConfirmation[];
+}
+
+export interface CisEntryDraft {
+  schemaVersion: number;
+  draftId: string;
+  batchId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  status: string;
+  profileId: string;
+  table: string;
+  classificationId: number;
+  classification: CisGateClassification;
+  input: CisDraftInput;
+  fields: Record<string, string | null>;
+  fieldSources: Record<string, CisGateFieldSource>;
+  clearedFields: string[];
+  candidates: CisGateCandidate[];
+  searchStatus: string;
+  searchMessage: string | null;
+  warnings: CisGateIssue[];
+  previewErrors: CisGateIssue[];
+  duplicates: CisGateDuplicateInfo;
+  datasheet: CisDraftDatasheet;
+  footprint: CisDraftFootprint;
+  templateBinding: CisDraftTemplateBinding;
+  gateProfile: CisGateProfile;
+  validationReportId: string | null;
+  validationFingerprint: string | null;
+  blockers: string[];
+  commitResult: CisGateCommitItemResult | null;
+}
+
+export interface CisGateCreateDraftsPayload {
+  profileId: string;
+  table: string;
+  classificationId: number;
+  models: string[];
+  mpn?: string | null;
+  sourceType?: string | null;
+  lcscCode?: string | null;
+}
+
+export interface CisGateCreateDraftsResponse {
+  batchId: string;
+  drafts: CisEntryDraft[];
+}
+
+export interface CisGateUpdateDraftPayload {
+  draftId: string;
+  fields?: Record<string, string | null> | null;
+  selectedCandidateId?: string | null;
+  sourceType?: string | null;
+  lcscCode?: string | null;
+  manualDatasheetPath?: string | null;
+  clearManualDatasheet?: boolean;
+  templateId?: string | null;
+  selectedFootprintName?: string | null;
+}
+
+export interface CisGatePreparePayload {
+  draftId: string;
+  forceRefresh?: boolean;
+}
+
+export interface CisGateRunValidationPayload {
+  draftId: string;
+  templateId?: string | null;
+}
+
+export interface CisGateManualConfirmationInput {
+  key: string;
+  reason: string;
+}
+
+export interface CisGateConfirmCommitPayload {
+  draftId?: string | null;
+  draftIds: string[];
+  manualConfirmations: CisGateManualConfirmationInput[];
+}
+
+export interface CisGateDraftRefPayload {
+  draftId: string;
+}
+
+export interface CisGateReportRefPayload {
+  draftId: string;
+  reportId?: string | null;
+}
+
+export interface CisGateSaveProfilePayload {
+  profile: CisGateProfile;
+}
+
+export interface CisGateConfirmCommitResponse {
+  table: string;
+  insertedCount: number;
+  results: CisGateCommitItemResult[];
+  severeWarnings: string[];
+}
+
+export interface CisGateBlocker {
+  key: string;
+  category: string;
+  label: string;
+  status: string;
+  message: string;
+  reasonCode: string;
+  criticality: string;
+}
+
+export interface CisGateRequiredConfirmation {
+  key: string;
+  category: string;
+  label: string;
+  status: string;
+  reasonCode: string;
+  message: string;
+}
+
+export interface CisGateSummary {
+  overallStatus: string;
+  total: number;
+  pass: number;
+  fail: number;
+  review: number;
+  unable: number;
+  notChecked: number;
+  notApplicable: number;
+  criticalFailures: number;
+  blockers: CisGateBlocker[];
+  requiredConfirmations: CisGateRequiredConfirmation[];
+}
+
+export interface CisFootprintPreview {
+  footprintName: string;
+  mountType: string;
+  pinCount: number;
+  pads: FcPin[];
+  packageGeometry: FcGeometryObject[];
+  model3d: FcModel3d;
+  diagnostics: FcIssue[];
+}
+
+export interface CisCheckItem {
+  key: string;
+  group: string;
+  category: string;
+  label: string;
+  source: string;
+  object: string;
+  expected: string | null;
+  actual: string | null;
+  tolerance: number | null;
+  unit: string;
+  status: string;
+  criticality: string;
+  required: boolean;
+  reasonCode: string;
+  reasonDetail: string;
+  message: string;
+  evidence: string | null;
+  column: string | null;
+  templateId: string | null;
+  templateParameterKey: string | null;
+}
+
+export interface CisValidationReport {
+  schemaVersion: number;
+  reportId: string;
+  draftId: string;
+  createdAt: number;
+  engineVersion: string;
+  ruleSetVersion: string;
+  gateProfile: CisGateProfile;
+  table: string;
+  classificationId: number;
+  inputFingerprint: string;
+  schemaHash: string;
+  geometryHash: string | null;
+  templateId: string | null;
+  templateName: string | null;
+  templateUpdatedAt: number | null;
+  templateFingerprint: string | null;
+  schemaChecks: CisCheckItem[];
+  parameterChecks: CisCheckItem[];
+  footprintChecks: CisCheckItem[];
+  crossSourceChecks: CisCheckItem[];
+  summary: CisGateSummary;
+  manualConfirmations: CisManualConfirmation[];
+  status: string;
+  geometryPreview: CisFootprintPreview | null;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

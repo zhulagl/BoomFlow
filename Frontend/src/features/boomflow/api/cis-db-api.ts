@@ -19,6 +19,20 @@ import type {
   CisStorageSettings,
   CisStorageSettingsInfo,
   CisSuggestMaterialCodesPayload,
+  CisEntryDraft,
+  CisGateConfirmCommitPayload,
+  CisGateConfirmCommitResponse,
+  CisGateCreateDraftsPayload,
+  CisGateCreateDraftsResponse,
+  CisGateDraftRefPayload,
+  CisGatePreparePayload,
+  CisGateProfile,
+  CisGateProfilesResponse,
+  CisGateReportRefPayload,
+  CisGateRunValidationPayload,
+  CisGateSaveProfilePayload,
+  CisGateUpdateDraftPayload,
+  CisValidationReport,
   CisSuggestMaterialCodesResponse,
   CisTableColumnsResponse,
   CisTableQueryPayload,
@@ -128,6 +142,75 @@ export const cisDbApi = {
     "cisDbSaveStorageSettings",
     {
       command: "cis_db_save_storage_settings",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryCreateDraft: bindApiMethod<
+    [CisGateCreateDraftsPayload],
+    CisGateCreateDraftsResponse
+  >("cisDbEntryCreateDraft", {
+    command: "cis_db_entry_create_draft",
+    argKey: "payload"
+  }),
+  cisDbEntryUpdateDraft: bindApiMethod<[CisGateUpdateDraftPayload], CisEntryDraft>(
+    "cisDbEntryUpdateDraft",
+    {
+      command: "cis_db_entry_update_draft",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryPrepareCandidate: bindApiMethod<[CisGatePreparePayload], CisEntryDraft>(
+    "cisDbEntryPrepareCandidate",
+    {
+      command: "cis_db_entry_prepare_candidate",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryRunValidation: bindApiMethod<[CisGateRunValidationPayload], CisValidationReport>(
+    "cisDbEntryRunValidation",
+    {
+      command: "cis_db_entry_run_validation",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryConfirmAndCommit: bindApiMethod<
+    [CisGateConfirmCommitPayload],
+    CisGateConfirmCommitResponse
+  >("cisDbEntryConfirmAndCommit", {
+    command: "cis_db_entry_confirm_and_commit",
+    argKey: "payload"
+  }),
+  cisDbEntryGetDraft: bindApiMethod<[CisGateDraftRefPayload], CisEntryDraft>(
+    "cisDbEntryGetDraft",
+    {
+      command: "cis_db_entry_get_draft",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryGetReport: bindApiMethod<[CisGateReportRefPayload], CisValidationReport>(
+    "cisDbEntryGetReport",
+    {
+      command: "cis_db_entry_get_report",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryDiscardDraft: bindApiMethod<[CisGateDraftRefPayload], { discarded: string }>(
+    "cisDbEntryDiscardDraft",
+    {
+      command: "cis_db_entry_discard_draft",
+      argKey: "payload"
+    }
+  ),
+  cisDbEntryGetGateProfiles: bindApiMethod<[], CisGateProfilesResponse>(
+    "cisDbEntryGetGateProfiles",
+    {
+      command: "cis_db_entry_get_gate_profiles"
+    }
+  ),
+  cisDbEntrySaveGateProfile: bindApiMethod<[CisGateSaveProfilePayload], CisGateProfile>(
+    "cisDbEntrySaveGateProfile",
+    {
+      command: "cis_db_entry_save_gate_profile",
       argKey: "payload"
     }
   )

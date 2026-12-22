@@ -9,6 +9,9 @@ mod encoding;
 mod entry;
 mod fields;
 mod footprint_index;
+mod gate;
+mod gate_models;
+mod gate_store;
 mod material_code;
 mod model_input;
 mod models;
@@ -206,24 +209,102 @@ pub async fn cis_db_preview_entries(
 
 #[tauri::command]
 pub async fn cis_db_commit_entries(
+    _app: AppHandle,
+    _payload: Value,
+) -> CommandResult<CisEntriesCommitResponse> {
+    Err(CommandError::new(
+        "CIS_DB_LEGACY_ENTRY_DISABLED",
+        "旧版直接入库入口已停用，请使用四步式入库门禁完成草稿、候选准备、校验与人工确认入库。",
+        "legacy cis_db_commit_entries is disabled; use cis_db_entry_* commands",
+    ))
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_create_draft(
     app: AppHandle,
     payload: Value,
-) -> CommandResult<CisEntriesCommitResponse> {
-    let payload: CisEntriesPayload = parse_payload(payload)?;
-    run_blocking_command(move || {
-        let base = profiles::cis_db_dir(&app)?;
-        let (profile, password) =
-            profiles::load_credentials(&base, &payload.profile_id, None)?;
-        let storage = settings::load_settings(&base);
-        let temp_root = base
-            .join("tmp")
-            .join("datasheet")
-            .join(uuid::Uuid::new_v4().to_string());
-        let archiver =
-            datasheet::RealDatasheetArchiver::new(&app, storage.nas_root, temp_root);
-        entry::commit_entries(&profile, &password, payload, &archiver)
-    })
-    .await
+) -> CommandResult<gate_models::CisGateCreateDraftsResponse> {
+    let payload: gate_models::CisGateCreateDraftsPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::create_drafts(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_update_draft(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisEntryDraft> {
+    let payload: gate_models::CisGateUpdateDraftPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::update_draft(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_prepare_candidate(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisEntryDraft> {
+    let payload: gate_models::CisGatePreparePayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::prepare_candidate(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_run_validation(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisValidationReport> {
+    let payload: gate_models::CisGateRunValidationPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::run_validation(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_confirm_and_commit(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisGateConfirmCommitResponse> {
+    let payload: gate_models::CisGateConfirmCommitPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::confirm_and_commit(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_get_draft(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisEntryDraft> {
+    let payload: gate_models::CisGateDraftRefPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::get_draft(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_get_report(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisValidationReport> {
+    let payload: gate_models::CisGateReportRefPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::get_report(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_discard_draft(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    let payload: gate_models::CisGateDraftRefPayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::discard_draft(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_get_gate_profiles(
+    app: AppHandle,
+) -> CommandResult<gate_models::CisGateProfilesResponse> {
+    run_blocking_command(move || gate::get_gate_profiles(&app)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_entry_save_gate_profile(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<gate_models::CisGateProfile> {
+    let payload: gate_models::CisGateSaveProfilePayload = parse_payload(payload)?;
+    run_blocking_command(move || gate::save_gate_profile(&app, payload)).await
 }
 
 #[tauri::command]

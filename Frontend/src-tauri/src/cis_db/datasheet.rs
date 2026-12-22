@@ -440,6 +440,124 @@ where
     }
 }
 
+fn relative_path_is_safe(relative_path: &str) -> bool {
+    let trimmed = relative_path.trim();
+    if trimmed.is_empty()
+        || trimmed.contains(':')
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.starts_with('~')
+    {
+        return false;
+    }
+    let normalized = trimmed.replace('/', "\\");
+    let parts: Vec<&str> = normalized.split('\\').collect();
+    parts.iter().all(|part| {
+        let clean = sanitize_path_segment(part);
+        !part.is_empty() && clean == *part && *part != "." && *part != ".."
+    })
+}
+
+/// Archives a PDF that was already downloaded and validated in the local
+/// staging area. Never overwrites an invalid target and never deletes
+/// unrelated files.
+pub fn archive_prepared_pdf(
+    relative_path: &str,
+    staged_pdf: &Path,
+    nas_root: &Path,
+) -> DatasheetArchiveOutcome {
+    if !relative_path_is_safe(relative_path) {
+        return DatasheetArchiveOutcome::failure(
+            STATUS_INVALID_PATH,
+            "规格书归档相对路径不合法，未执行归档。",
+            Some(relative_path.to_string()),
+        );
+    }
+    if !staged_pdf.is_file() || !is_valid_pdf_file(staged_pdf) {
+        return DatasheetArchiveOutcome::failure(
+            STATUS_DOWNLOAD_FAILED,
+            "暂存规格书不是有效 PDF（缺少 %PDF 文件头），未执行归档。",
+            Some(staged_pdf.to_string_lossy().to_string()),
+        );
+    }
+    if !nas_root.is_dir() {
+        return DatasheetArchiveOutcome::failure(
+            STATUS_NAS_UNAVAILABLE,
+            "NAS 根目录不存在或不可达，未能归档规格书。",
+            Some(nas_root.to_string_lossy().to_string()),
+        );
+    }
+    let target = build_archive_path(&nas_root.to_string_lossy(), relative_path);
+    if target.exists() {
+        if target.is_file() && is_valid_pdf_file(&target) {
+            return DatasheetArchiveOutcome {
+                status: STATUS_REUSED.to_string(),
+                field_value: Some(relative_path.to_string()),
+                message: "目标位置已有有效的原厂料号 PDF，已直接复用（未覆盖）。".to_string(),
+                detail: None,
+                target_path: Some(target.to_string_lossy().to_string()),
+            };
+        }
+        return DatasheetArchiveOutcome::failure(
+            STATUS_ARCHIVE_FAILED,
+            "目标位置存在同名文件但不是有效 PDF，未覆盖，请人工确认规格书。",
+            Some(target.to_string_lossy().to_string()),
+        );
+    }
+    if let Some(parent) = target.parent() {
+        if let Err(err) = fs::create_dir_all(parent) {
+            return DatasheetArchiveOutcome::failure(
+                STATUS_ARCHIVE_FAILED,
+                "无法创建 NAS 归档目录，规格书归档失败。",
+                Some(err.to_string()),
+            );
+        }
+    }
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("datasheet.pdf");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let staging = target.with_file_name(format!(
+        ".{file_name}.part-{}-{nonce}.tmp",
+        std::process::id()
+    ));
+    if let Err(err) = fs::copy(staged_pdf, &staging) {
+        let _ = fs::remove_file(&staging);
+        return DatasheetArchiveOutcome::failure(
+            STATUS_ARCHIVE_FAILED,
+            "复制暂存规格书到 NAS 归档临时文件失败。",
+            Some(err.to_string()),
+        );
+    }
+    if !is_valid_pdf_file(&staging) {
+        let _ = fs::remove_file(&staging);
+        return DatasheetArchiveOutcome::failure(
+            STATUS_ARCHIVE_FAILED,
+            "归档临时文件校验失败（不是有效 PDF），已清理临时文件。",
+            Some(staging.to_string_lossy().to_string()),
+        );
+    }
+    if let Err(err) = fs::rename(&staging, &target) {
+        let _ = fs::remove_file(&staging);
+        return DatasheetArchiveOutcome::failure(
+            STATUS_ARCHIVE_FAILED,
+            "归档临时文件重命名到 NAS 目标位置失败，已清理临时文件。",
+            Some(err.to_string()),
+        );
+    }
+    DatasheetArchiveOutcome {
+        status: STATUS_ARCHIVED.to_string(),
+        field_value: Some(relative_path.to_string()),
+        message: "规格书已从暂存区校验并归档到 NAS。".to_string(),
+        detail: None,
+        target_path: Some(target.to_string_lossy().to_string()),
+    }
+}
+
 pub struct RealDatasheetArchiver<'a> {
     app: &'a AppHandle,
     nas_root: String,
