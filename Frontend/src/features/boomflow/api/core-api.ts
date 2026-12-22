@@ -16,9 +16,11 @@ import type {
   LcscCadenceEnv,
   ResourceUpdateStatus,
   SaveTempSilkBmpResult,
+  SetWindowAppearancePayload,
   SetWindowSizePayload,
   SettingsState,
   SystemFontFamiliesResult,
+  WindowAppearanceResult,
   WindowState
 } from "@/features/boomflow/types";
 
@@ -124,6 +126,17 @@ async function pickPcbFileTauri(): Promise<string | null> {
       { name: "Allegro PCB / iBOM JSON", extensions: ["brd", "mcm", "sip", "json"] },
       { name: "Allegro PCB (.brd)", extensions: ["brd", "mcm", "sip"] },
       { name: "iBOM JSON (.json)", extensions: ["json"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function pickDsnFileTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "OrCAD Capture Schematic (.dsn)", extensions: ["dsn"] },
       { name: "All Files", extensions: ["*"] }
     ]
   });
@@ -257,6 +270,11 @@ export const coreApi = {
     fallbackValue: null,
     tauriFallback: pickPcbFileTauri
   }),
+  pickDsnFile: bindApiMethod<[], string | null>("pickDsnFile", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickDsnFileTauri
+  }),
   pickSaveHtmlPath: bindApiMethod<[string?], string | null>("pickSaveHtmlPath", {
     useFallback: true,
     fallbackValue: null,
@@ -301,6 +319,20 @@ export const coreApi = {
     useFallback: true,
     fallbackValue: undefined
   }),
+  setWindowAppearance: bindApiMethod<[SetWindowAppearancePayload], WindowAppearanceResult>(
+    "setWindowAppearance",
+    {
+      command: "set_window_appearance",
+      argKey: "payload",
+      useFallback: true,
+      fallbackValue: {
+        nativeShadow: false,
+        nativeCorners: false,
+        nativeBorder: false,
+        cornerRadiusPx: 0
+      }
+    }
+  ),
   getResourceUpdateStatus: bindApiMethod<[], ResourceUpdateStatus>("getResourceUpdateStatus", {
     command: "get_resource_update_status",
     useFallback: true,

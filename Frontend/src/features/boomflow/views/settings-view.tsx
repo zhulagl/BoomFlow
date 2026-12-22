@@ -13,19 +13,14 @@ import {
 
 import {
   DEFAULT_UI_SCALE,
-  FONT_OPTIONS,
-  ICON_LIBRARY_OPTIONS,
-  type FontName,
-  type IconLibraryName,
-  PRESETS,
-  type PresetName,
-  type StyleName,
   UI_SCALE_OPTIONS,
   type UiScale
 } from "@/components/style-options";
 import {
   useStyle
 } from "@/components/style-context";
+import { Separator } from "@/components/ui/separator";
+import { ThemeCustomizer } from "@/features/boomflow/components/theme-customizer";
 import {
   Accordion,
   AccordionContent,
@@ -59,43 +54,6 @@ import { SupportAuthorDialog } from "@/features/boomflow/components/support-auth
 import { useAppStore } from "@/features/boomflow/store";
 import { useResourceUpdateStore } from "@/features/boomflow/stores/resource-update-store";
 import { resolveError } from "@/features/boomflow/utils";
-
-const STYLE_OPTIONS: Array<{
-  value: StyleName;
-  label: string;
-  description: string;
-}> = [
-    {
-      value: "nova",
-      label: "Nova",
-      description: "Compact layout with reduced padding."
-    },
-    {
-      value: "vega",
-      label: "Vega",
-      description: "Classic look with generous spacing."
-    },
-    {
-      value: "lyra",
-      label: "Lyra",
-      description: "Minimal and sharp with lighter visual weight."
-    },
-    {
-      value: "maia",
-      label: "Maia",
-      description: "Rounded and warm with larger spacing."
-    },
-    {
-      value: "mira",
-      label: "Mira",
-      description: "Dense and compact with small-radius controls."
-    },
-    {
-      value: "luma",
-      label: "Luma",
-      description: "Rounded geometry with soft elevation and breathable layouts."
-    }
-  ];
 
 function formatBytes(bytes: number | undefined): string {
   const value = Number(bytes || 0);
@@ -147,6 +105,7 @@ export function SettingsView() {
   const form = useAppStore((s) => s.form);
   const setForm = useAppStore((s) => s.setForm);
   const busy = useAppStore((s) => s.busy);
+  const bridgeSetupBusy = useAppStore((s) => s.bridgeSetupBusy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const cadenceEnv = useAppStore((s) => s.cadenceEnv);
   const cadenceEnvLoading = useAppStore((s) => s.cadenceEnvLoading);
@@ -157,6 +116,7 @@ export function SettingsView() {
   const downloadResourceUpdate = useResourceUpdateStore((s) => s.downloadResourceUpdate);
   const applyResourceUpdate = useResourceUpdateStore((s) => s.applyResourceUpdate);
   const [bridgeChecks, setBridgeChecks] = useState<DiagnoseCheck[]>([]);
+  const [openSections, setOpenSections] = useState<string[]>([]);
   const [supportDialogOpen, setSupportDialogOpen] = useState(false);
   const [communityDialogOpen, setCommunityDialogOpen] = useState(false);
   const {
@@ -169,25 +129,13 @@ export function SettingsView() {
 
   const { t, i18n } = useTranslation(["settings", "common"]);
 
-  const actionDisabled = busy || !bridgeAvailable;
+  const actionDisabled = busy || bridgeSetupBusy || !bridgeAvailable;
   const {
     style,
-    setStyle,
-    font,
-    setFont,
-    iconLibrary,
-    setIconLibrary,
     uiScale,
     setUiScale,
-    preset,
-    applyPreset
   } = useStyle();
   const uiScaleIndex = UI_SCALE_OPTIONS.findIndex((option) => option.value === uiScale);
-
-  // const activePresetDescription =
-  //   preset === "custom"
-  //     ? t("customPreset")
-  //     : PRESETS.find((presetOption) => presetOption.name === preset)?.description || t("custom");
 
   useEffect(() => {
     if (!bridgeAvailable || resourceUpdateStatus !== null) {
@@ -244,8 +192,10 @@ export function SettingsView() {
       <Accordion
         key={style}
         type="multiple"
+        value={openSections}
         className="[&_[data-slot=accordion-content]>div]:!h-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2"
         onValueChange={(value) => {
+          setOpenSections(value);
           if (value.includes("runtime")) {
             refreshBridgeChecks();
             void refreshCadenceEnv({ silent: true });
@@ -428,6 +378,8 @@ export function SettingsView() {
           <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("theme")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
+              <ThemeCustomizer />
+              <Separator />
               <Field>
                 <FieldLabel>{t("language")}</FieldLabel>
                 <Select
@@ -529,136 +481,6 @@ export function SettingsView() {
                   </Button>
                 </div>
               </Field>
-              <div className="space-y-6">
-                <Field>
-                  <FieldLabel>{t("preset")}</FieldLabel>
-                  <Select
-                    value={preset === "custom" ? undefined : preset}
-                    onValueChange={(value) => {
-                      if (PRESETS.some((presetOption) => presetOption.name === value)) {
-                        applyPreset(value as PresetName);
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="h-auto! w-full">
-                      <SelectValue placeholder={t("customPreset")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {PRESETS.map((presetOption) => (
-                          <SelectItem key={presetOption.name} value={presetOption.name}>
-                            <Item size="xs" className="w-full min-w-0 flex-nowrap border-0 p-0 text-left">
-                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
-                                <ItemTitle className="block w-full line-clamp-none truncate font-sans">{presetOption.title}</ItemTitle>
-                                <ItemDescription className="block w-full line-clamp-none truncate text-xs font-normal tracking-normal">
-                                  {presetOption.description}
-                                </ItemDescription>
-                              </ItemContent>
-                            </Item>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel>{t("style")}</FieldLabel>
-                  <Select
-                    value={style}
-                    onValueChange={(value) => {
-                      if (STYLE_OPTIONS.some((option) => option.value === value)) {
-                        setStyle(value as StyleName);
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="h-auto! w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {STYLE_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full min-w-0 flex-nowrap border-0 p-0 text-left">
-                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
-                                <ItemTitle className="block w-full line-clamp-none truncate font-sans">{option.label}</ItemTitle>
-                                <ItemDescription className="block w-full line-clamp-none truncate text-xs font-normal tracking-normal">
-                                  {option.description}
-                                </ItemDescription>
-                              </ItemContent>
-                            </Item>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field>
-                  <FieldLabel>{t("font")}</FieldLabel>
-                  <Select
-                    value={font}
-                    onValueChange={(value) => {
-                      if (FONT_OPTIONS.some((option) => option.value === value)) {
-                        setFont(value as FontName);
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="h-auto! w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {FONT_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full min-w-0 flex-nowrap border-0 p-0 text-left">
-                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
-                                <ItemTitle className="block w-full line-clamp-none truncate font-sans" style={{ fontFamily: option.family }}>
-                                  {option.label}
-                                </ItemTitle>
-                                <ItemDescription className="block w-full line-clamp-none truncate text-xs font-normal tracking-normal">
-                                  {option.family}
-                                </ItemDescription>
-                              </ItemContent>
-                            </Item>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field>
-                  <FieldLabel>{t("iconLibrary")}</FieldLabel>
-                  <Select
-                    value={iconLibrary}
-                    onValueChange={(value) => {
-                      if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
-                        setIconLibrary(value as IconLibraryName);
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="h-auto! w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {ICON_LIBRARY_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full min-w-0 flex-nowrap border-0 p-0 text-left">
-                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
-                                <ItemTitle className="block w-full line-clamp-none truncate font-sans">{option.label}</ItemTitle>
-                                <ItemDescription className="block w-full line-clamp-none truncate text-xs font-normal tracking-normal">
-                                  {option.description}
-                                </ItemDescription>
-                              </ItemContent>
-                            </Item>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
             </FieldGroup>
           </AccordionContent>
         </AccordionItem>
@@ -732,10 +554,18 @@ export function SettingsView() {
                   />
                 ) : null}
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
-                    variant="outline"
+                    variant={
+                      resourceUpdateStatus?.canApply ||
+                      resourceUpdateStatus?.canDownload ||
+                      (resourceUpdateStatus?.portableMode &&
+                        Boolean(resourceUpdateStatus.availableVersion && resourceUpdateStatus.releaseUrl))
+                        ? "outline"
+                        : "default"
+                    }
+                    className="flex-1"
                     onClick={() => void checkForResourceUpdates()}
                     disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
                   >
@@ -745,6 +575,7 @@ export function SettingsView() {
                     resourceUpdateStatus.availableVersion && resourceUpdateStatus.releaseUrl ? (
                       <Button
                         type="button"
+                        className="flex-1"
                         onClick={() => {
                           const url = resourceUpdateStatus.releaseUrl;
                           if (!url) return;
@@ -756,25 +587,25 @@ export function SettingsView() {
                         {t("downloadPortablePackage")}
                       </Button>
                     ) : null
-                  ) : (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => void downloadResourceUpdate()}
-                        disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload}
-                      >
-                        {t("downloadUpdate")}
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => void applyResourceUpdate()}
-                        disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
-                      >
-                        {t("applyRestart")}
-                      </Button>
-                    </>
-                  )}
+                  ) : resourceUpdateStatus?.canApply ? (
+                    <Button
+                      type="button"
+                      className="flex-1"
+                      onClick={() => void applyResourceUpdate()}
+                      disabled={resourceUpdateBusy || !bridgeAvailable}
+                    >
+                      {t("applyRestart")}
+                    </Button>
+                  ) : resourceUpdateStatus?.canDownload ? (
+                    <Button
+                      type="button"
+                      className="flex-1"
+                      onClick={() => void downloadResourceUpdate()}
+                      disabled={resourceUpdateBusy || !bridgeAvailable}
+                    >
+                      {t("downloadUpdate")}
+                    </Button>
+                  ) : null}
                 </div>
               </FieldSet>
             </FieldGroup>
