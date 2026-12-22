@@ -209,7 +209,8 @@ export const coreApi = {
       aiProvider: "claude" as const,
       aiBaseUrl: "",
       aiApiKey: "",
-      aiModel: ""
+      aiModel: "",
+      closeAction: "ask" as const
     }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings", {
@@ -317,6 +318,22 @@ export const coreApi = {
   closeWindow: bindApiMethod<[], void>("closeWindow", {
     command: "close_window",
     tauriFallback: () => closeTauriWindow()
+  }),
+  hideToTray: bindApiMethod<[], void>("hideToTray", {
+    command: "hide_to_tray",
+    useFallback: true,
+    fallbackValue: undefined
+  }),
+  quitApp: bindApiMethod<[], void>("quitApp", {
+    command: "quit_app",
+    useFallback: true,
+    fallbackValue: undefined
+  }),
+  setTrayLanguage: bindApiMethod<[string], void>("setTrayLanguage", {
+    command: "set_tray_language",
+    argKey: "language",
+    useFallback: true,
+    fallbackValue: undefined
   }),
   setWindowSize: bindApiMethod<[SetWindowSizePayload], void>("setWindowSize", {
     command: "set_window_size",
@@ -439,5 +456,9 @@ export const coreApi = {
   onCaptureBridgeEvent: bindSubscriptionMethod<BridgeEventEnvelope>(
     "onCaptureBridgeEvent",
     "bridge://capture-event"
+  ),
+  onCloseConfirmRequested: bindSubscriptionMethod<unknown>(
+    "onCloseConfirmRequested",
+    "window://close-confirm-requested"
   )
 };

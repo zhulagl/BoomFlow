@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "boomflow"
-version = "0.3.19"
+version = "0.3.20"
 dependencies = [
  "cfb",
  "clipboard-win",
