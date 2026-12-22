@@ -1058,6 +1058,146 @@ fn detect_library_dirs(app: &AppHandle) -> FootprintHubEnvDetect {
     }
 }
 
+/// Resolved Footprint Hub configuration for CIS local-footprint reuse.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisFootprintLibraryEntry {
+    pub name: String,
+    pub dra_path: Option<String>,
+    pub psm_path: Option<String>,
+    pub pin_count: usize,
+    pub indexed: bool,
+}
+
+pub fn detect_library_config_for_cis(app: &AppHandle) -> FootprintHubConfig {
+    let detected = detect_library_dirs(app);
+    FootprintHubConfig {
+        dra_dirs: detected.dra_dirs,
+        psm_dirs: detected.psm_dirs,
+        pad_dirs: detected.pad_dirs,
+        psm_output_dir: detected.default_psm_output_dir,
+        include_subdirs: false,
+        encrypted_env_mode: false,
+    }
+}
+
+/// Lightweight CIS-facing scan of `.dra`/`.psm` names plus cached geometry
+/// metadata (`pin_count`). It never launches Allegro or writes to the library.
+fn parent_dir_key(path: &str) -> String {
+    Path::new(path)
+        .parent()
+        .and_then(|parent| parent.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn pair_footprint_files(
+    dras: Vec<DiscoveredFile>,
+    psms: Vec<DiscoveredFile>,
+) -> Vec<(Option<DiscoveredFile>, Option<DiscoveredFile>)> {
+    let mut by_key: BTreeMap<String, (Vec<DiscoveredFile>, Vec<DiscoveredFile>)> = BTreeMap::new();
+    for file in dras {
+        by_key
+            .entry(file.stem_key.clone())
+            .or_default()
+            .0
+            .push(file);
+    }
+    for file in psms {
+        by_key
+            .entry(file.stem_key.clone())
+            .or_default()
+            .1
+            .push(file);
+    }
+    let mut pairs = Vec::new();
+    for (_, (dra_list, psm_list)) in by_key {
+        let mut dra_used = vec![false; dra_list.len()];
+        let mut psm_used = vec![false; psm_list.len()];
+        for (dra_index, dra) in dra_list.iter().enumerate() {
+            let dra_parent = parent_dir_key(&dra.path);
+            if let Some(psm_index) = psm_list
+                .iter()
+                .enumerate()
+                .find(|(index, psm)| {
+                    !psm_used[*index] && parent_dir_key(&psm.path) == dra_parent
+                })
+                .map(|(index, _)| index)
+            {
+                dra_used[dra_index] = true;
+                psm_used[psm_index] = true;
+                pairs.push((
+                    Some(dra.clone()),
+                    Some(psm_list[psm_index].clone()),
+                ));
+            }
+        }
+        let remaining_dras: Vec<DiscoveredFile> = dra_list
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| !dra_used[*index])
+            .map(|(_, file)| file)
+            .collect();
+        let remaining_psms: Vec<DiscoveredFile> = psm_list
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| !psm_used[*index])
+            .map(|(_, file)| file)
+            .collect();
+        let mut dra_iter = remaining_dras.into_iter();
+        let mut psm_iter = remaining_psms.into_iter();
+        loop {
+            let dra = dra_iter.next();
+            let psm = psm_iter.next();
+            if dra.is_none() && psm.is_none() {
+                break;
+            }
+            pairs.push((dra, psm));
+        }
+    }
+    pairs
+}
+
+pub fn scan_library_for_cis(
+    app: &AppHandle,
+    config: &FootprintHubConfig,
+) -> CommandResult<Vec<CisFootprintLibraryEntry>> {
+    let cache_dir = cache_root_dir(app)?;
+    let cache = read_cache_index(&cache_dir);
+    let dras = collect_unique_files(&config.dra_dirs, "dra", config.include_subdirs);
+    let psms = collect_unique_files(&config.psm_dirs, "psm", config.include_subdirs);
+
+    let pairs = pair_footprint_files(dras, psms);
+    let mut entries = Vec::with_capacity(pairs.len());
+    for (dra, psm) in pairs {
+        let name = dra
+            .as_ref()
+            .map(|file| file.stem.clone())
+            .or_else(|| psm.as_ref().map(|file| file.stem.clone()))
+            .unwrap_or_default();
+        let primary = dra.as_ref().or(psm.as_ref());
+        let (pin_count, indexed) = primary
+            .map(|file| {
+                let ckey = cache_key_for_path(&file.path);
+                match cache.entries.get(&ckey).filter(|entry| {
+                    entry.size == file.size && entry.mtime_ms == file.mtime_ms
+                }) {
+                    Some(meta) => (meta.pin_count, true),
+                    None => (0, false),
+                }
+            })
+            .unwrap_or((0, false));
+        entries.push(CisFootprintLibraryEntry {
+            name,
+            dra_path: dra.map(|file| file.path),
+            psm_path: psm.map(|file| file.path),
+            pin_count,
+            indexed,
+        });
+    }
+    Ok(entries)
+}
+
 // =============================================================================
 // Filesystem Scanning & Pairing
 // =============================================================================
@@ -8228,5 +8368,65 @@ mod tests {
         assert!(meta.has_place_bound);
         assert_eq!(meta.place_bound_height_max.as_deref(), Some("2.40 MM"));
         assert_eq!(meta.place_bound_height_min.as_deref(), Some("0.10 MM"));
+    }
+
+    fn cis_discovered(path: &str, stem: &str) -> DiscoveredFile {
+        DiscoveredFile {
+            path: path.to_string(),
+            stem: stem.to_string(),
+            stem_key: stem.to_ascii_lowercase(),
+            size: 10,
+            mtime_ms: 1,
+        }
+    }
+
+    #[test]
+    fn cis_scan_pairs_duplicate_names_across_directories_without_folding() {
+        let dras = vec![
+            cis_discovered(r"C:\lib\a\SOD-123.dra", "SOD-123"),
+            cis_discovered(r"C:\lib\b\SOD-123.dra", "SOD-123"),
+            cis_discovered(r"C:\lib\a\DRA_ONLY.dra", "DRA_ONLY"),
+        ];
+        let psms = vec![
+            cis_discovered(r"C:\lib\b\SOD-123.psm", "SOD-123"),
+            cis_discovered(r"C:\lib\a\SOD-123.psm", "SOD-123"),
+            cis_discovered(r"C:\lib\c\PSM_ONLY.psm", "PSM_ONLY"),
+        ];
+        let paired = pair_footprint_files(dras, psms);
+        assert_eq!(paired.len(), 4);
+        let sod_pairs: Vec<(&Option<DiscoveredFile>, &Option<DiscoveredFile>)> = paired
+            .iter()
+            .filter(|(dra, psm)| {
+                dra.as_ref()
+                    .map(|file| file.stem == "SOD-123")
+                    .unwrap_or(false)
+                    || psm.as_ref()
+                        .map(|file| file.stem == "SOD-123")
+                        .unwrap_or(false)
+            })
+            .map(|(dra, psm)| (dra, psm))
+            .collect();
+        assert_eq!(sod_pairs.len(), 2);
+        for (dra, psm) in sod_pairs {
+            let dra_path = dra.as_ref().expect("dra").path.as_str();
+            let psm_path = psm.as_ref().expect("psm").path.as_str();
+            assert_eq!(parent_dir_key(dra_path), parent_dir_key(psm_path));
+        }
+        assert!(paired
+            .iter()
+            .any(|(dra, psm)| dra.as_ref().map(|f| f.stem.as_str()) == Some("DRA_ONLY")
+                && psm.is_none()));
+        assert!(paired
+            .iter()
+            .any(|(dra, psm)| psm.as_ref().map(|f| f.stem.as_str()) == Some("PSM_ONLY")
+                && dra.is_none()));
+
+        let cross_dir = pair_footprint_files(
+            vec![cis_discovered(r"C:\lib\dra\SOP-8.dra", "SOP-8")],
+            vec![cis_discovered(r"C:\lib\psm\SOP-8.psm", "SOP-8")],
+        );
+        assert_eq!(cross_dir.len(), 1);
+        assert!(cross_dir[0].0.is_some());
+        assert!(cross_dir[0].1.is_some());
     }
 }

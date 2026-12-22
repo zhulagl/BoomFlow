@@ -41,7 +41,15 @@ export function isEntryPlaceholderValue(value: string | null | undefined): boole
   return value?.trim() === "必填";
 }
 
+const ENTRY_INSTALL_TEMPLATE_DEFAULT = "表贴 / 插件 / 人工";
+
 export function entryInitialFieldValue(column: CisColumnMeta): string | null {
+  if (
+    column.name === ENTRY_INSTALL_COLUMN &&
+    column.defaultValue?.trim() === ENTRY_INSTALL_TEMPLATE_DEFAULT
+  ) {
+    return column.nullable ? null : "";
+  }
   return column.defaultValue !== null ? column.defaultValue : null;
 }
 
@@ -236,6 +244,11 @@ export function EntryField({
           ? ` · ${t("entry.defaultHint", { value: column.defaultValue })}`
           : ""}
         {column.nullable ? "" : ` · ${t("entry.notNullHint")}`}
+        {column.name === ENTRY_INSTALL_COLUMN &&
+        (value === null || value.trim() === "")
+          ? ` · ${t("entry.installBlankHint")}`
+          : ""}
+        {column.comment ? ` · ${column.comment}` : ""}
       </FieldDescription>
       {errors.length > 0 ? (
         <FieldError>{errors.map((issue) => issue.message).join("；")}</FieldError>

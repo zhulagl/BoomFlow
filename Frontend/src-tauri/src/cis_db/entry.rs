@@ -6,19 +6,20 @@ use mysql::{Conn, Params, Row, Value};
 use crate::error::{CommandError, CommandResult};
 
 use super::classification;
+use super::datasheet::{self, DatasheetArchiver, DatasheetArchiveOutcome, DatasheetWorkItem};
 use super::db;
 use super::encoding;
 use super::fields;
 use super::material_code;
 use super::models::{
     CisCheckDuplicatesPayload, CisCheckDuplicatesResponse, CisCheckDuplicatesRowResult,
-    CisClassificationRow, CisColumnMeta, CisEntriesCommitResponse, CisEntriesPayload,
-    CisEntriesPreviewResponse, CisEntryDuplicateInfo, CisEntryInsertedRow, CisEntryRowPayload,
-    CisEntryRowResult, CisExistingMatch, CisProfile, CisRowIssue, CisSuggestMaterialCodesPayload,
-    CisSuggestMaterialCodesResponse,
+    CisClassificationRow, CisColumnMeta, CisDatasheetArchiveResult, CisEntriesCommitResponse,
+    CisEntriesPayload, CisEntriesPreviewResponse, CisEntryDuplicateInfo, CisEntryInsertedRow,
+    CisEntryRowPayload, CisEntryRowResult, CisExistingMatch, CisProfile, CisRowIssue,
+    CisSuggestMaterialCodesPayload, CisSuggestMaterialCodesResponse,
 };
 use super::schema;
-use super::model_input::{parse_model_input, MODEL_BATCH_LIMIT};
+use super::model_input::MODEL_BATCH_LIMIT;
 
 const REQUIRED_FIELDS: &[&str] = &["物料编码", "原厂料号", "厂家", "Part_Type"];
 const SHARED_PREFIXES: &[&str] = &["01.08.01", "01.13.01", "01.14.08"];
@@ -356,6 +357,7 @@ fn trim_special_fields(explicit: &mut BTreeMap<String, Option<String>>) {
         "Part_Type",
         "Schematic_Part",
         "安装方式",
+        "规格书",
     ] {
         if let Some(Some(value)) = explicit.get_mut(field) {
             *value = value.trim().to_string();
@@ -566,9 +568,11 @@ fn prepare_rows_core(
         }
 
         if has_column(columns, "安装方式") {
+            let install_default = column_default_value(columns, "安装方式").map(str::trim);
             if let Some(Some(raw)) = explicit.get("安装方式").cloned() {
-                if !raw.trim().is_empty() {
-                    match fields::normalize_install_method(&raw) {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    match fields::normalize_install_method(trimmed) {
                         Some(normalized) => {
                             explicit.insert(
                                 "安装方式".to_string(),
@@ -576,12 +580,24 @@ fn prepare_rows_core(
                             );
                         }
                         None => {
-                            errors.push(row_issue(
-                                "CIS_DB_INSTALL_METHOD_INVALID",
-                                "安装方式只能填写 `SMT` 或 `插件`。",
-                                Some("安装方式"),
-                                Some(raw),
-                            ));
+                            let is_template_placeholder = trimmed == "表贴 / 插件 / 人工"
+                                || install_default.is_some_and(|default| default == trimmed);
+                            if is_template_placeholder {
+                                explicit.insert("安装方式".to_string(), Some(String::new()));
+                                warnings.push(row_issue(
+                                    "CIS_DB_INSTALL_METHOD_DEFAULT_CLEARED",
+                                    "安装方式为表模板占位值，已留空，请人工确认填写 `SMT` 或 `插件`。",
+                                    Some("安装方式"),
+                                    Some(raw),
+                                ));
+                            } else {
+                                errors.push(row_issue(
+                                    "CIS_DB_INSTALL_METHOD_INVALID",
+                                    "安装方式只能填写 `SMT` 或 `插件`。",
+                                    Some("安装方式"),
+                                    Some(raw),
+                                ));
+                            }
                         }
                     }
                 }
@@ -1283,6 +1299,7 @@ fn prepared_into_row_result(row: PreparedRow) -> CisEntryRowResult {
         suggested_skip: row.suggested_skip,
         material_code_suggested: row.material_code_suggested,
         schematic_part_suggested: row.schematic_part_suggested,
+        datasheet_plan: None,
     }
 }
 
@@ -1306,11 +1323,30 @@ pub fn preview_entries(
             .filter(|row| !row.skipped)
             .all(|row| row.errors.is_empty());
 
+    let row_results: Vec<CisEntryRowResult> = prepared
+        .into_iter()
+        .map(|row| {
+            let datasheet_plan = if row.skipped {
+                None
+            } else {
+                datasheet::plan_for_fields(
+                    &ctx.table.columns,
+                    &ctx.classification,
+                    &row.explicit,
+                    &ctx.table.charset,
+                )
+            };
+            let mut result = prepared_into_row_result(row);
+            result.datasheet_plan = datasheet_plan;
+            result
+        })
+        .collect();
+
     Ok(CisEntriesPreviewResponse {
         table: ctx.table.table,
         charset: ctx.table.charset,
         classification: ctx.classification,
-        row_results: prepared.into_iter().map(prepared_into_row_result).collect(),
+        row_results,
         warnings: ctx.warnings,
         active_count,
         skipped_count,
@@ -1375,10 +1411,99 @@ fn write_row_error(err: mysql::Error, row_index: usize) -> CommandError {
     CommandError::new(mapped.code, message, mapped.message)
 }
 
+fn explicit_field_text(explicit: &BTreeMap<String, Option<String>>, name: &str) -> String {
+    explicit
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .and_then(|(_, value)| value.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !fields::is_required_placeholder(value))
+        .unwrap_or("")
+        .to_string()
+}
+
+fn process_datasheet_rows(
+    rows: &mut [PreparedRow],
+    ctx: &EntryContext,
+    archiver: &dyn DatasheetArchiver,
+) -> Vec<CisDatasheetArchiveResult> {
+    let Some(column) = datasheet::datasheet_column(&ctx.table.columns) else {
+        return Vec::new();
+    };
+    let mut results = Vec::with_capacity(rows.len());
+    for row in rows.iter_mut() {
+        let Some(plan) = datasheet::plan_for_fields(
+            &ctx.table.columns,
+            &ctx.classification,
+            &row.explicit,
+            &ctx.table.charset,
+        ) else {
+            continue;
+        };
+        let outcome = match plan.status.as_str() {
+            datasheet::STATUS_MANUAL_KEPT => DatasheetArchiveOutcome {
+                status: plan.status,
+                field_value: plan.field_value,
+                message: plan.message,
+                detail: None,
+                target_path: None,
+            },
+            datasheet::STATUS_READY => {
+                if let Some(relative_path) = plan.field_value {
+                    let lcsc_code = explicit_field_text(&row.explicit, "立创料号");
+                    let outcome = if datasheet::is_valid_lcsc_code(&lcsc_code) {
+                        let work = DatasheetWorkItem {
+                            row_index: row.index,
+                            lcsc_code,
+                            relative_path,
+                        };
+                        archiver.archive(&work)
+                    } else {
+                        DatasheetArchiveOutcome::failure(
+                            datasheet::STATUS_NO_CHANNEL,
+                            "缺少有效的立创料号（C+数字），未能获取规格书下载链接，请人工补充规格书（不阻断保存）。",
+                            None,
+                        )
+                    };
+                    if outcome.field_value.is_some() {
+                        row.explicit
+                            .insert(column.name.clone(), outcome.field_value.clone());
+                    } else {
+                        row.explicit
+                            .insert(column.name.clone(), datasheet::blank_field_value(column));
+                    }
+                    outcome
+                } else {
+                    row.explicit
+                        .insert(column.name.clone(), datasheet::blank_field_value(column));
+                    DatasheetArchiveOutcome::failure(
+                        datasheet::STATUS_INVALID_PATH,
+                        plan.message,
+                        None,
+                    )
+                }
+            }
+            _ => {
+                row.explicit
+                    .insert(column.name.clone(), datasheet::blank_field_value(column));
+                DatasheetArchiveOutcome::failure(&plan.status, plan.message, None)
+            }
+        };
+        results.push(datasheet::result_from_outcome(
+            row.index,
+            row.client_id.clone(),
+            outcome,
+        ));
+    }
+    archiver.cleanup();
+    results
+}
+
 pub fn commit_entries(
     profile: &CisProfile,
     password: &str,
     payload: CisEntriesPayload,
+    archiver: &dyn DatasheetArchiver,
 ) -> CommandResult<CisEntriesCommitResponse> {
     if profile.read_only {
         return Err(CommandError::new(
@@ -1420,7 +1545,7 @@ pub fn commit_entries(
         ));
     }
 
-    let active_rows: Vec<PreparedRow> = prepared.into_iter().filter(|row| !row.skipped).collect();
+    let mut active_rows: Vec<PreparedRow> = prepared.into_iter().filter(|row| !row.skipped).collect();
     if active_rows.is_empty() {
         return Err(CommandError::new(
             "CIS_DB_NO_ACTIVE_ROWS",
@@ -1429,6 +1554,7 @@ pub fn commit_entries(
         ));
     }
     let skipped_count = payload.rows.len().saturating_sub(active_rows.len());
+    let datasheet_results = process_datasheet_rows(&mut active_rows, &ctx, archiver);
 
     let mut statements = Vec::with_capacity(active_rows.len());
     for row in active_rows {
@@ -1469,12 +1595,14 @@ pub fn commit_entries(
         inserted_count: inserted.len(),
         skipped_count,
         inserted,
+        datasheet_results,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cis_db::model_input::parse_model_input;
 
     fn column(name: &str, data_type: &str, nullable: bool, default_value: Option<&str>) -> CisColumnMeta {
         CisColumnMeta {
@@ -1502,6 +1630,7 @@ mod tests {
                 Vec::new()
             },
             character_set: Some("gbk".to_string()),
+            comment: None,
         }
     }
 
@@ -2023,6 +2152,37 @@ mod tests {
     }
 
     #[test]
+    fn clears_template_default_install_method_without_blocking() {
+        let mut columns = sample_table_context().columns;
+        for column in columns.iter_mut() {
+            if column.name == "安装方式" {
+                column.default_value = Some("表贴 / 插件 / 人工".to_string());
+            }
+        }
+        let ctx = sample_entry_context(columns);
+        let rows = vec![row_payload(
+            &[
+                ("原厂料号", Some("RC0603FR-0747KL")),
+                ("厂家", Some("Yageo")),
+                ("安装方式", Some("表贴 / 插件 / 人工")),
+            ],
+            false,
+        )];
+        let prepared = prepare_rows_core(&ctx, &rows, &[]);
+        let row = &prepared[0];
+        assert!(row.errors.is_empty(), "errors: {:?}", row.errors);
+        assert!(row
+            .explicit
+            .get("安装方式")
+            .map(|value| value.as_deref().is_none_or(|text| text.trim().is_empty()))
+            .unwrap_or(true));
+        assert!(row
+            .warnings
+            .iter()
+            .any(|issue| issue.code == "CIS_DB_INSTALL_METHOD_DEFAULT_CLEARED"));
+    }
+
+    #[test]
     fn schematic_auto_fill_ignores_placeholder_mpn() {
         let ctx = sample_entry_context(sample_table_context().columns);
         let rows = vec![row_payload(
@@ -2267,8 +2427,16 @@ mod tests {
                 false,
             )],
         };
-        let err = commit_entries(&profile, "", payload).unwrap_err();
+        let err = commit_entries(&profile, "", payload, &NoopDatasheetArchiver).unwrap_err();
         assert_eq!(err.code, "CIS_DB_READ_ONLY");
+    }
+
+    struct NoopDatasheetArchiver;
+
+    impl datasheet::DatasheetArchiver for NoopDatasheetArchiver {
+        fn archive(&self, _item: &DatasheetWorkItem) -> DatasheetArchiveOutcome {
+            DatasheetArchiveOutcome::failure("no_channel", "test no-op archiver", None)
+        }
     }
 
     #[test]
@@ -3239,5 +3407,211 @@ mod tests {
             "live simulation audit failed:\n{}",
             failures.join("\n")
         );
+    }
+
+    fn explicit_row(
+        index: usize,
+        fields: &[(&str, Option<&str>)],
+    ) -> PreparedRow {
+        let mut row = prepared_row(index, None, None, None, None);
+        row.client_id = Some(format!("client-{index}"));
+        for (key, value) in fields {
+            row.explicit
+                .insert((*key).to_string(), value.map(str::to_string));
+        }
+        row
+    }
+
+    #[test]
+    fn process_datasheet_rows_archives_ready_keeps_manual_and_blanks_failures() {
+        use std::cell::{Cell, RefCell};
+
+        struct FakeArchiver {
+            items: RefCell<Vec<DatasheetWorkItem>>,
+            cleaned: Cell<bool>,
+        }
+
+        impl DatasheetArchiver for FakeArchiver {
+            fn archive(&self, item: &DatasheetWorkItem) -> DatasheetArchiveOutcome {
+                self.items.borrow_mut().push(item.clone());
+                if item.row_index == 0 {
+                    DatasheetArchiveOutcome {
+                        status: datasheet::STATUS_ARCHIVED.to_string(),
+                        field_value: Some(item.relative_path.clone()),
+                        message: "archived".to_string(),
+                        detail: None,
+                        target_path: Some(format!(r"\\nas{}", item.relative_path)),
+                    }
+                } else {
+                    DatasheetArchiveOutcome::failure(
+                        datasheet::STATUS_DOWNLOAD_FAILED,
+                        "规格书下载失败，请人工补充规格书（不阻断保存）。",
+                        Some("LCSC_DATASHEET_NOT_PDF: not a pdf".to_string()),
+                    )
+                }
+            }
+
+            fn cleanup(&self) {
+                self.cleaned.set(true);
+            }
+        }
+
+        let ctx = sample_entry_context(sample_table_context().columns);
+        let mut rows = vec![
+            explicit_row(
+                0,
+                &[
+                    ("原厂料号", Some("MMSZ4702")),
+                    ("厂家", Some("CJ(江苏长电/长晶)")),
+                    ("立创料号", Some("C123456")),
+                    ("规格书", Some("")),
+                ],
+            ),
+            explicit_row(
+                1,
+                &[
+                    ("原厂料号", Some("MMSZ4703")),
+                    ("厂家", Some("CJ(江苏长电/长晶)")),
+                    ("规格书", Some(r"\手工\保留.pdf")),
+                ],
+            ),
+            explicit_row(
+                2,
+                &[
+                    ("原厂料号", Some("MMSZ4704")),
+                    ("厂家", Some("CJ(江苏长电/长晶)")),
+                    ("立创料号", Some("C123457")),
+                    ("规格书", None),
+                ],
+            ),
+        ];
+        let archiver = FakeArchiver {
+            items: RefCell::new(Vec::new()),
+            cleaned: Cell::new(false),
+        };
+        let results = process_datasheet_rows(&mut rows, &ctx, &archiver);
+
+        assert_eq!(results.len(), 3);
+        let expected_path = r"\硬件\器件资料库\2-电阻\1-通用电阻\CJ(江苏长电_长晶)\MMSZ4702\MMSZ4702.pdf";
+        assert_eq!(results[0].status, datasheet::STATUS_ARCHIVED);
+        assert_eq!(results[0].field_value.as_deref(), Some(expected_path));
+        assert_eq!(
+            rows[0]
+                .explicit
+                .get("规格书")
+                .and_then(|value| value.as_deref()),
+            Some(expected_path)
+        );
+
+        assert_eq!(results[1].status, datasheet::STATUS_MANUAL_KEPT);
+        assert_eq!(results[1].field_value.as_deref(), Some(r"\手工\保留.pdf"));
+        assert_eq!(
+            rows[1]
+                .explicit
+                .get("规格书")
+                .and_then(|value| value.as_deref()),
+            Some(r"\手工\保留.pdf")
+        );
+
+        assert_eq!(results[2].status, datasheet::STATUS_DOWNLOAD_FAILED);
+        assert!(results[2].field_value.is_none());
+        assert!(results[2].message.contains("人工补充规格书"));
+        assert!(results[2]
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("LCSC_DATASHEET_NOT_PDF"));
+        assert_eq!(rows[2].explicit.get("规格书"), Some(&None));
+        assert_eq!(results[2].client_id.as_deref(), Some("client-2"));
+
+        let items = archiver.items.borrow();
+        assert_eq!(items.len(), 2, "manual row must not invoke archiver");
+        assert_eq!(items[0].row_index, 0);
+        assert_eq!(items[0].lcsc_code, "C123456");
+        assert_eq!(items[0].relative_path, expected_path);
+        assert_eq!(items[1].row_index, 2);
+        assert!(archiver.cleaned.get(), "temp area cleanup must always run");
+    }
+
+    #[test]
+    fn process_datasheet_rows_writes_empty_string_for_non_nullable_column_on_failure() {
+        struct FailingArchiver;
+        impl DatasheetArchiver for FailingArchiver {
+            fn archive(&self, _item: &DatasheetWorkItem) -> DatasheetArchiveOutcome {
+                DatasheetArchiveOutcome::failure(
+                    datasheet::STATUS_NO_CHANNEL,
+                    "请人工补充规格书（不阻断保存）。",
+                    None,
+                )
+            }
+        }
+
+        let mut table = sample_table_context();
+        for column in table.columns.iter_mut() {
+            if column.name == "规格书" {
+                column.nullable = false;
+            }
+        }
+        let ctx = sample_entry_context(table.columns);
+        let mut rows = vec![explicit_row(
+            0,
+            &[
+                ("原厂料号", Some("MMSZ4702")),
+                ("厂家", Some("CJ")),
+                ("规格书", Some("")),
+            ],
+        )];
+        let results = process_datasheet_rows(&mut rows, &ctx, &FailingArchiver);
+        assert_eq!(results[0].status, datasheet::STATUS_NO_CHANNEL);
+        assert_eq!(
+            rows[0].explicit.get("规格书"),
+            Some(&Some(String::new()))
+        );
+    }
+
+    #[test]
+    fn process_datasheet_rows_skips_placeholder_lcsc_code() {
+        use std::cell::Cell;
+
+        struct SpyArchiver {
+            called: Cell<bool>,
+            cleaned: Cell<bool>,
+        }
+        impl DatasheetArchiver for SpyArchiver {
+            fn archive(&self, item: &DatasheetWorkItem) -> DatasheetArchiveOutcome {
+                self.called.set(true);
+                DatasheetArchiveOutcome {
+                    status: datasheet::STATUS_ARCHIVED.to_string(),
+                    field_value: Some(item.relative_path.clone()),
+                    message: "unexpected".to_string(),
+                    detail: None,
+                    target_path: None,
+                }
+            }
+            fn cleanup(&self) {
+                self.cleaned.set(true);
+            }
+        }
+
+        let ctx = sample_entry_context(sample_table_context().columns);
+        let mut rows = vec![explicit_row(
+            0,
+            &[
+                ("原厂料号", Some("MMSZ4702")),
+                ("厂家", Some("CJ")),
+                ("立创料号", Some("必填")),
+                ("规格书", Some("")),
+            ],
+        )];
+        let archiver = SpyArchiver {
+            called: Cell::new(false),
+            cleaned: Cell::new(false),
+        };
+        let results = process_datasheet_rows(&mut rows, &ctx, &archiver);
+        assert_eq!(results[0].status, datasheet::STATUS_NO_CHANNEL);
+        assert!(results[0].field_value.is_none());
+        assert!(!archiver.called.get());
+        assert!(archiver.cleaned.get());
+        assert_eq!(rows[0].explicit.get("规格书"), Some(&None));
     }
 }

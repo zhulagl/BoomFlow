@@ -1,5 +1,8 @@
-import { bindApiMethod } from "@/features/boomflow/api/transport";
+import { bindApiMethod, bindSubscriptionMethod } from "@/features/boomflow/api/transport";
 import type {
+  CisAutofillBatchPayload,
+  CisAutofillBatchResponse,
+  CisAutofillProgressEvent,
   CisCheckDuplicatesPayload,
   CisCheckDuplicatesResponse,
   CisClassificationResponse,
@@ -7,10 +10,14 @@ import type {
   CisEntriesCommitResponse,
   CisEntriesPayload,
   CisEntriesPreviewResponse,
+  CisExportTablePayload,
+  CisExportTableResponse,
   CisParseModelsPayload,
   CisParseModelsResponse,
   CisProfileInfo,
   CisSaveProfilePayload,
+  CisStorageSettings,
+  CisStorageSettingsInfo,
   CisSuggestMaterialCodesPayload,
   CisSuggestMaterialCodesResponse,
   CisTableColumnsResponse,
@@ -58,6 +65,13 @@ export const cisDbApi = {
       argKey: "payload"
     }
   ),
+  cisDbExportTable: bindApiMethod<[CisExportTablePayload], CisExportTableResponse>(
+    "cisDbExportTable",
+    {
+      command: "cis_db_export_table",
+      argKey: "payload"
+    }
+  ),
   cisDbParseModelInput: bindApiMethod<[CisParseModelsPayload], CisParseModelsResponse>(
     "cisDbParseModelInput",
     {
@@ -90,6 +104,30 @@ export const cisDbApi = {
     "cisDbCommitEntries",
     {
       command: "cis_db_commit_entries",
+      argKey: "payload"
+    }
+  ),
+  cisDbAutofillBatch: bindApiMethod<
+    [CisAutofillBatchPayload],
+    CisAutofillBatchResponse
+  >("cisDbAutofillBatch", {
+    command: "cis_db_autofill_batch",
+    argKey: "payload"
+  }),
+  onCisDbAutofillProgress: bindSubscriptionMethod<CisAutofillProgressEvent>(
+    "onCisDbAutofillProgress",
+    "cis-db-autofill-progress"
+  ),
+  cisDbGetStorageSettings: bindApiMethod<[], CisStorageSettingsInfo>(
+    "cisDbGetStorageSettings",
+    {
+      command: "cis_db_get_storage_settings"
+    }
+  ),
+  cisDbSaveStorageSettings: bindApiMethod<[CisStorageSettings], CisStorageSettingsInfo>(
+    "cisDbSaveStorageSettings",
+    {
+      command: "cis_db_save_storage_settings",
       argKey: "payload"
     }
   )

@@ -41,7 +41,8 @@ export function CisClassificationPanel({
         row.minorCategory,
         row.codePrefix,
         row.databaseTable,
-        row.nasDir ?? ""
+        row.nasDir ?? "",
+        row.remark ?? ""
       ].some((field) => field.toLowerCase().includes(keyword))
     );
   }, [rows, search]);
@@ -136,6 +137,14 @@ export function CisClassificationPanel({
                       <ItemDescription className="truncate">
                         NAS: {row.nasDir || t("classificationNoNas")}
                       </ItemDescription>
+                      {row.remark ? (
+                        <ItemDescription
+                          className="truncate"
+                          title={row.remark}
+                        >
+                          {t("classificationRemark", { remark: row.remark })}
+                        </ItemDescription>
+                      ) : null}
                     </ItemContent>
                     <ItemActions>
                       {missingTable ? (

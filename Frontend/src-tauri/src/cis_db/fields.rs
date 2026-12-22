@@ -72,6 +72,12 @@ pub fn infer_install_method(text: &str) -> Option<&'static str> {
         "to92",
         "to-247",
         "to247",
+        "do-35",
+        "do35",
+        "do-41",
+        "do41",
+        "do-201",
+        "do201",
     ];
     if THROUGH_HOLE_MARKERS.iter().any(|marker| lower.contains(marker)) {
         return Some(INSTALL_METHOD_THROUGH_HOLE);
@@ -79,7 +85,7 @@ pub fn infer_install_method(text: &str) -> Option<&'static str> {
     const SMD_MARKERS: &[&str] = &[
         "0402", "0603", "0805", "1206", "1210", "2010", "2512", "sot", "qfn", "dfn", "soic",
         "sop", "tssop", "msop", "ssop", "lqfp", "tqfp", "bga", "sod", "sma", "smb", "smc",
-        "smd", "chip",
+        "smd", "chip", "贴片", "表面贴装", "表面安装", "smt", "立贴", "卧贴",
     ];
     if SMD_MARKERS.iter().any(|marker| lower.contains(marker)) {
         return Some(INSTALL_METHOD_SMT);
@@ -269,6 +275,7 @@ mod tests {
                 Vec::new()
             },
             character_set: Some("gbk".to_string()),
+            comment: None,
         }
     }
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
@@ -48,6 +49,24 @@ pub struct SearchProductMeta {
     pub price: Option<f64>,
     pub stock: Option<i64>,
     pub has_device: bool,
+}
+
+/// Search/product metadata plus the raw EasyEDA/LCSC attribute map and device
+/// summary. CIS autofill uses the attributes for S2 parameter prefill without
+/// changing the legacy library-creator search shape.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchProductDetail {
+    #[serde(flatten)]
+    pub meta: SearchProductMeta,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub device_description: String,
+    #[serde(default)]
+    pub catalog_name: String,
+    #[serde(default)]
+    pub pdf_file_url: String,
 }
 
 pub fn normalize_lcsc_code(input: &str) -> CommandResult<String> {
@@ -170,6 +189,16 @@ fn get_json_direct_then_proxy(url: &str) -> Result<Value, String> {
 }
 
 pub fn search_pro_lceda(query: &str, limit: usize) -> Result<Vec<SearchProductMeta>, String> {
+    Ok(search_pro_lceda_detailed(query, limit)?
+        .into_iter()
+        .map(|item| item.meta)
+        .collect())
+}
+
+pub fn search_pro_lceda_detailed(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SearchProductDetail>, String> {
     let page_size = limit.clamp(1, 30);
     let url = format!(
         "{PRO_LCEDA_SEARCH_API}?keyword={}&currPage=1&pageSize={page_size}",
@@ -184,8 +213,8 @@ pub fn search_pro_lceda(query: &str, limit: usize) -> Result<Vec<SearchProductMe
 
     let mut out = Vec::new();
     for item in list.into_iter().take(limit) {
-        if let Some(meta) = parse_pro_search_item(&item) {
-            out.push(meta);
+        if let Some(detail) = parse_pro_search_detail(&item) {
+            out.push(detail);
         }
     }
     Ok(out)
@@ -198,6 +227,16 @@ pub fn search_pro_lceda_devices(
     query: &str,
     limit: usize,
 ) -> Result<Vec<SearchProductMeta>, String> {
+    Ok(search_pro_lceda_devices_detailed(query, limit)?
+        .into_iter()
+        .map(|item| item.meta)
+        .collect())
+}
+
+pub fn search_pro_lceda_devices_detailed(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SearchProductDetail>, String> {
     let page_size = limit.clamp(1, 30);
     let form = [
         ("wd", query.trim().to_string()),
@@ -217,11 +256,125 @@ pub fn search_pro_lceda_devices(
         if out.len() >= limit {
             break;
         }
-        if let Some(meta) = parse_pro_device_item(&item) {
-            out.push(meta);
+        if let Some(detail) = parse_pro_device_detail(&item) {
+            out.push(detail);
         }
     }
     Ok(out)
+}
+
+fn json_scalar_to_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.trim().to_string()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+fn insert_attribute(
+    attributes: &mut BTreeMap<String, String>,
+    key: &str,
+    value: impl Into<String>,
+) {
+    let key = key.trim();
+    if key.is_empty() {
+        return;
+    }
+    let text = value.into();
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "-" {
+        return;
+    }
+    attributes
+        .entry(key.to_string())
+        .or_insert_with(|| trimmed.to_string());
+}
+
+fn parse_pro_search_detail(item: &Value) -> Option<SearchProductDetail> {
+    let meta = parse_pro_search_item(item)?;
+    let mut attributes = BTreeMap::new();
+    if let Some(map) = item
+        .pointer("/device_info/attributes")
+        .and_then(Value::as_object)
+    {
+        for (key, value) in map {
+            if let Some(text) = json_scalar_to_text(value) {
+                insert_attribute(&mut attributes, key, text);
+            }
+        }
+    }
+    let device_description = item
+        .pointer("/device_info/description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let catalog_name = item
+        .get("catalogName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let pdf_file_url = item
+        .get("pdfFileUrl")
+        .and_then(Value::as_str)
+        .map(resolve_szlcsc_url)
+        .unwrap_or_default();
+    Some(SearchProductDetail {
+        meta,
+        attributes,
+        device_description,
+        catalog_name,
+        pdf_file_url,
+    })
+}
+
+fn parse_pro_device_detail(item: &Value) -> Option<SearchProductDetail> {
+    let meta = parse_pro_device_item(item)?;
+    let mut attributes = BTreeMap::new();
+    if let Some(map) = item.get("attributes").and_then(Value::as_object) {
+        for (key, value) in map {
+            if let Some(text) = json_scalar_to_text(value) {
+                insert_attribute(&mut attributes, key, text);
+            }
+        }
+    }
+    let device_description = item
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    for pair in device_description.split(|ch| ch == ';' || ch == '；') {
+        if let Some((key, value)) = pair.split_once(':' ).or_else(|| pair.split_once('：')) {
+            insert_attribute(&mut attributes, key, value);
+        }
+    }
+    let catalog_name = meta.name.clone();
+    let pdf_file_url = meta.datasheet_url.clone();
+    Some(SearchProductDetail {
+        meta,
+        attributes,
+        device_description,
+        catalog_name,
+        pdf_file_url,
+    })
+}
+
+fn resolve_szlcsc_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        String::new()
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else if trimmed.starts_with('/') {
+        format!("{SZLCSC_ATTACH_BASE}{trimmed}")
+    } else {
+        format!("{SZLCSC_ATTACH_BASE}/{trimmed}")
+    }
 }
 
 fn parse_pro_device_item(item: &Value) -> Option<SearchProductMeta> {
@@ -553,7 +706,6 @@ pub fn fetch_component_raw(
         list.iter()
             .position(|item| item.lcsc_code.eq_ignore_ascii_case(lcsc_code))
             .map(|idx| list.remove(idx))
-            .or_else(|| list.into_iter().next())
     };
     let search_meta = search_pro_lceda(lcsc_code, 5)
         .ok()
@@ -770,5 +922,70 @@ mod tests {
             "attributes": { "Manufacturer Part": "CUSTOM_PART" }
         });
         assert!(parse_pro_device_item(&raw).is_none());
+    }
+
+    #[test]
+    fn preserves_pro_search_detail_attributes_and_datasheet() {
+        let raw = json!({
+            "code": "C105579",
+            "model": "RC0603FR-0747KL",
+            "brandName": "YAGEO(国巨)",
+            "name": "厚膜电阻 47kΩ ±1% 100mW",
+            "standard": "0603",
+            "stockNumber": 45000,
+            "priceList": [{ "price": 0.0127 }],
+            "pdfFileUrl": "/datasheet/RC0603FR-0747KL.pdf",
+            "catalogName": "贴片电阻",
+            "hasDevice": true,
+            "device_info": {
+                "attributes": {
+                    "Value": "47kΩ",
+                    "Tolerance": "±1%",
+                    "Power(Watts)": 0.1,
+                    "Empty": "-"
+                },
+                "description": "阻值:47kΩ;精度:±1%;"
+            }
+        });
+        let detail = parse_pro_search_detail(&raw).expect("valid search detail");
+        assert_eq!(detail.meta.lcsc_code, "C105579");
+        assert_eq!(detail.meta.mpn, "RC0603FR-0747KL");
+        assert_eq!(detail.meta.package_name, "0603");
+        assert_eq!(detail.meta.price, Some(0.0127));
+        assert_eq!(detail.meta.stock, Some(45000));
+        assert_eq!(detail.attributes.get("Value").map(String::as_str), Some("47kΩ"));
+        assert_eq!(detail.attributes.get("Tolerance").map(String::as_str), Some("±1%"));
+        assert_eq!(detail.attributes.get("Power(Watts)").map(String::as_str), Some("0.1"));
+        assert!(!detail.attributes.contains_key("Empty"));
+        assert_eq!(detail.device_description, "阻值:47kΩ;精度:±1%;");
+        assert_eq!(detail.catalog_name, "贴片电阻");
+        assert!(detail
+            .pdf_file_url
+            .ends_with("/datasheet/RC0603FR-0747KL.pdf"));
+    }
+
+    #[test]
+    fn parses_device_detail_attributes_from_description() {
+        let raw = json!({
+            "title": "BZT52C5V1",
+            "display_title": "BZT52C5V1",
+            "description": "稳压值:5.1V;功率:500mW;空值:-;",
+            "product_code": "C114619",
+            "attributes": {
+                "LCSC Part Name": "BZT52C5V1",
+                "Supplier Part": "C114619",
+                "Manufacturer": "CJ(江苏长电/长晶)",
+                "Manufacturer Part": "BZT52C5V1",
+                "Supplier Footprint": "SOD-123",
+                "Datasheet": "https://example.invalid/BZT52C5V1.pdf"
+            }
+        });
+        let detail = parse_pro_device_detail(&raw).expect("valid device detail");
+        assert_eq!(detail.meta.mpn, "BZT52C5V1");
+        assert_eq!(detail.attributes.get("稳压值").map(String::as_str), Some("5.1V"));
+        assert_eq!(detail.attributes.get("功率").map(String::as_str), Some("500mW"));
+        assert!(!detail.attributes.contains_key("空值"));
+        assert_eq!(detail.catalog_name, "BZT52C5V1");
+        assert_eq!(detail.pdf_file_url, "https://example.invalid/BZT52C5V1.pdf");
     }
 }

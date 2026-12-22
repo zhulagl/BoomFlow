@@ -1,15 +1,20 @@
+mod autofill;
+mod autofill_catalog;
 mod browse;
 mod classification;
+mod datasheet;
 mod db;
 mod dpapi;
 mod encoding;
 mod entry;
 mod fields;
+mod footprint_index;
 mod material_code;
 mod model_input;
 mod models;
 mod profiles;
 mod schema;
+mod settings;
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -19,12 +24,15 @@ use crate::error::{CommandError, CommandResult};
 use crate::util::run_blocking_command;
 
 use models::{
-    CisCheckDuplicatesPayload, CisCheckDuplicatesResponse, CisClassificationResponse,
-    CisConnectionInfo, CisDeleteProfilePayload, CisEntriesCommitResponse, CisEntriesPayload,
-    CisEntriesPreviewResponse, CisParseModelsPayload, CisParseModelsResponse, CisProfileInfo,
-    CisProfileRefPayload, CisQueryTablePayload, CisSaveProfilePayload,
-    CisSuggestMaterialCodesPayload, CisSuggestMaterialCodesResponse, CisTableColumnsPayload,
-    CisTableColumnsResponse, CisTableQueryResponse, CisTestConnectionPayload,
+    CisAutofillBatchPayload, CisAutofillBatchResponse, CisCheckDuplicatesPayload,
+    CisCheckDuplicatesResponse, CisClassificationResponse, CisConnectionInfo,
+    CisDeleteProfilePayload, CisEntriesCommitResponse, CisEntriesPayload,
+    CisEntriesPreviewResponse, CisExportTablePayload, CisExportTableResponse,
+    CisParseModelsPayload, CisParseModelsResponse, CisProfileInfo,
+    CisProfileRefPayload, CisQueryTablePayload, CisSaveProfilePayload, CisStorageSettings,
+    CisStorageSettingsInfo, CisSuggestMaterialCodesPayload, CisSuggestMaterialCodesResponse,
+    CisTableColumnsPayload, CisTableColumnsResponse, CisTableQueryResponse,
+    CisTestConnectionPayload,
 };
 
 fn parse_payload<T: DeserializeOwned>(payload: Value) -> CommandResult<T> {
@@ -131,6 +139,21 @@ pub async fn cis_db_query_table(
 }
 
 #[tauri::command]
+pub async fn cis_db_export_table(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisExportTableResponse> {
+    let payload: CisExportTablePayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        browse::export_table(&profile, &password, payload)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn cis_db_parse_model_input(payload: Value) -> CommandResult<CisParseModelsResponse> {
     let payload: CisParseModelsPayload = parse_payload(payload)?;
     Ok(model_input::parse_payload(payload))
@@ -191,7 +214,45 @@ pub async fn cis_db_commit_entries(
         let base = profiles::cis_db_dir(&app)?;
         let (profile, password) =
             profiles::load_credentials(&base, &payload.profile_id, None)?;
-        entry::commit_entries(&profile, &password, payload)
+        let storage = settings::load_settings(&base);
+        let temp_root = base
+            .join("tmp")
+            .join("datasheet")
+            .join(uuid::Uuid::new_v4().to_string());
+        let archiver =
+            datasheet::RealDatasheetArchiver::new(&app, storage.nas_root, temp_root);
+        entry::commit_entries(&profile, &password, payload, &archiver)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cis_db_get_storage_settings(
+    app: AppHandle,
+) -> CommandResult<CisStorageSettingsInfo> {
+    run_blocking_command(move || settings::load_settings_for_app(&app)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_save_storage_settings(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisStorageSettingsInfo> {
+    let payload: CisStorageSettings = parse_payload(payload)?;
+    run_blocking_command(move || settings::save_settings_for_app(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn cis_db_autofill_batch(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<CisAutofillBatchResponse> {
+    let payload: CisAutofillBatchPayload = parse_payload(payload)?;
+    run_blocking_command(move || {
+        let base = profiles::cis_db_dir(&app)?;
+        let (profile, password) =
+            profiles::load_credentials(&base, &payload.profile_id, None)?;
+        autofill::autofill_batch(&app, &profile, &password, payload)
     })
     .await
 }

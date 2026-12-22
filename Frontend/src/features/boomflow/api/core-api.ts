@@ -164,6 +164,14 @@ async function writeTextFileTauri(payload?: unknown): Promise<void> {
   await invoke<void>("write_text_file", { path: p.path, content: p.content });
 }
 
+async function writeBinaryFileTauri(payload?: unknown): Promise<void> {
+  const p = payload as { path: string; bytes: Uint8Array | number[] };
+  await invoke<void>("write_binary_file", {
+    path: p.path,
+    bytes: Array.from(p.bytes)
+  });
+}
+
 async function openExternalUrlDirect(url: string): Promise<void> {
   const trimmed = String(url || "").trim();
   if (!trimmed) {
@@ -287,6 +295,9 @@ export const coreApi = {
   }),
   writeTextFile: bindApiMethod<[{ path: string; content: string }], void>("writeTextFile", {
     tauriFallback: writeTextFileTauri
+  }),
+  writeBinaryFile: bindApiMethod<[{ path: string; bytes: Uint8Array }], void>("writeBinaryFile", {
+    tauriFallback: writeBinaryFileTauri
   }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     command: "get_window_state",

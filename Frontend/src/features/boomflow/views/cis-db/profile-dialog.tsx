@@ -207,7 +207,12 @@ export function CisProfileDialog({
       : t("profileDialog.passwordPlaceholderNew");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!saving && !deleting) onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
@@ -372,12 +377,12 @@ export function CisProfileDialog({
             <Button
               type="button"
               variant="outline"
-              disabled={saving}
+              disabled={saving || deleting}
               onClick={() => onOpenChange(false)}
             >
               {t("profileDialog.cancel")}
             </Button>
-            <Button type="button" disabled={saving} onClick={() => void handleSave()}>
+            <Button type="button" disabled={saving || deleting} onClick={() => void handleSave()}>
               {saving ? (
                 <IconPlaceholder
                   lucide="Loader2"

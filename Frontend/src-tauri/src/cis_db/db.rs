@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use mysql::prelude::Queryable;
@@ -111,6 +112,121 @@ fn map_connect_error(profile: &CisProfile, err: mysql::Error) -> CommandError {
     }
 }
 
+fn split_scope(scope: &str) -> Option<(&str, &str)> {
+    let bytes = scope.as_bytes();
+    let mut in_backtick = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'`' => {
+                if in_backtick && index + 1 < bytes.len() && bytes[index + 1] == b'`' {
+                    index += 2;
+                    continue;
+                }
+                in_backtick = !in_backtick;
+            }
+            b'.' if !in_backtick => return Some((&scope[..index], &scope[index + 1..])),
+            _ => {}
+        }
+        index += 1;
+    }
+    None
+}
+
+fn parse_identifier(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('`') {
+        let mut out = String::new();
+        let mut chars = rest.chars().peekable();
+        let mut closed = false;
+        while let Some(ch) = chars.next() {
+            if ch == '`' {
+                if chars.peek() == Some(&'`') {
+                    chars.next();
+                    out.push('`');
+                } else {
+                    closed = true;
+                    break;
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        if !closed {
+            return None;
+        }
+        Some(out)
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedGrant {
+    privileges: Vec<String>,
+    /// `None` means global (`*.*`); `Some(db)` is scoped to a database (and optionally table).
+    database: Option<String>,
+}
+
+fn parse_grant(grant: &str) -> Option<ParsedGrant> {
+    let trimmed = grant.trim();
+    let after_grant = trimmed.strip_prefix("GRANT ").or_else(|| {
+        let uppercase = trimmed.get(..6)?;
+        uppercase.eq_ignore_ascii_case("GRANT ").then(|| &trimmed[6..])
+    })?;
+    let upper_after = after_grant.to_ascii_uppercase();
+    let on_index = upper_after.find(" ON ")?;
+    let privilege_list = after_grant[..on_index].trim().to_ascii_uppercase();
+    let rest = &after_grant[on_index + 4..];
+    let rest_upper = rest.to_ascii_uppercase();
+    let to_index = rest_upper.find(" TO ")?;
+    let scope = rest[..to_index].trim();
+    let (database_part, _table_part) = split_scope(scope)?;
+    let database_identifier = parse_identifier(database_part)?;
+    let database = if database_identifier == "*" {
+        None
+    } else {
+        Some(database_identifier)
+    };
+    let privileges = if privilege_list == "ALL PRIVILEGES" || privilege_list == "ALL" {
+        vec!["ALL PRIVILEGES".to_string()]
+    } else {
+        privilege_list
+            .split(',')
+            .filter_map(|part| part.split_whitespace().next())
+            .filter(|token| !token.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    Some(ParsedGrant {
+        privileges,
+        database,
+    })
+}
+
+#[cfg(test)]
+fn grant_privileges(grant: &str) -> Vec<String> {
+    parse_grant(grant)
+        .map(|parsed| parsed.privileges)
+        .unwrap_or_default()
+}
+
+fn effective_privileges(grants: &[String], database: &str) -> HashSet<String> {
+    let target = database.trim();
+    grants
+        .iter()
+        .filter_map(|grant| parse_grant(grant))
+        .filter(|parsed| match &parsed.database {
+            None => true,
+            Some(db) => !target.is_empty() && db.eq_ignore_ascii_case(target),
+        })
+        .flat_map(|parsed| parsed.privileges)
+        .collect()
+}
+
 pub fn test_connection(profile: &CisProfile, password: &str) -> CommandResult<CisConnectionInfo> {
     let mut conn = connect(profile, password)?;
 
@@ -144,11 +260,11 @@ pub fn test_connection(profile: &CisProfile, password: &str) -> CommandResult<Ci
         .iter()
         .filter_map(|row| row.as_ref(0).and_then(encoding::mysql_value_to_text))
         .collect();
-    let joined = grants.join(" ").to_uppercase();
-    let can_all = joined.contains("ALL PRIVILEGES");
-    let can_insert = can_all || joined.contains("INSERT");
-    let can_update = can_all || joined.contains("UPDATE");
-    let can_delete = can_all || joined.contains("DELETE");
+    let privileges = effective_privileges(&grants, &database);
+    let can_all = privileges.contains("ALL PRIVILEGES") || privileges.contains("ALL");
+    let can_insert = can_all || privileges.contains("INSERT");
+    let can_update = can_all || privileges.contains("UPDATE");
+    let can_delete = can_all || privileges.contains("DELETE");
 
     Ok(CisConnectionInfo {
         server_version,
@@ -162,4 +278,62 @@ pub fn test_connection(profile: &CisProfile, password: &str) -> CommandResult<Ci
         can_delete,
         can_all,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_privileges_without_matching_database_or_user_names() {
+        let select_only = grant_privileges(
+            "GRANT SELECT ON `insert_update_delete_db`.* TO `insert_user`@`%`",
+        );
+        assert_eq!(select_only, vec!["SELECT"]);
+        let write = grant_privileges(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON `cadencelib`.* TO `u`@`%`",
+        );
+        assert_eq!(write, vec!["SELECT", "INSERT", "UPDATE", "DELETE"]);
+        let all = grant_privileges("GRANT ALL PRIVILEGES ON *.* TO `root`@`localhost`");
+        assert_eq!(all, vec!["ALL PRIVILEGES"]);
+        assert!(grant_privileges("GRANT `role`@`%` TO `u`@`%`").is_empty());
+    }
+
+    #[test]
+    fn effective_privileges_only_count_matching_or_global_database_grants() {
+        let grants: Vec<String> = vec![
+            "GRANT SELECT ON `cadencelib`.* TO `u`@`%`".to_string(),
+            "GRANT INSERT, UPDATE ON `other_db`.* TO `u`@`%`".to_string(),
+            "GRANT DELETE ON `cadencelib`.`电阻` TO `u`@`%`".to_string(),
+            "GRANT ALL PRIVILEGES ON *.* TO `admin`@`%`".to_string(),
+            "GRANT `role`@`%` TO `u`@`%`".to_string(),
+        ];
+        let privileges = effective_privileges(&grants, "CadenceLib");
+        assert!(privileges.contains("SELECT"));
+        assert!(privileges.contains("DELETE"));
+        assert!(privileges.contains("ALL PRIVILEGES"));
+        assert!(!privileges.contains("INSERT"));
+        assert!(!privileges.contains("UPDATE"));
+
+        let scoped: Vec<String> = vec![
+            "GRANT SELECT, INSERT ON `CadenceLib`.* TO `u`@`%`".to_string(),
+            "GRANT UPDATE ON `other_db`.* TO `u`@`%`".to_string(),
+        ];
+        let privileges = effective_privileges(&scoped, "CadenceLib");
+        assert!(privileges.contains("SELECT"));
+        assert!(privileges.contains("INSERT"));
+        assert!(!privileges.contains("UPDATE"));
+
+        let global_only: Vec<String> = vec![
+            "GRANT INSERT ON *.* TO `u`@`%`".to_string(),
+            "GRANT DELETE ON `*`.* TO `u`@`%`".to_string(),
+        ];
+        let privileges = effective_privileges(&global_only, "cadencelib");
+        assert!(privileges.contains("INSERT"));
+        assert!(privileges.contains("DELETE"));
+
+        let other_only = vec!["GRANT INSERT ON `other_db`.* TO `u`@`%`".to_string()];
+        assert!(effective_privileges(&other_only, "cadencelib").is_empty());
+        assert!(effective_privileges(&other_only, "").is_empty());
+    }
 }

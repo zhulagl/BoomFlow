@@ -3,6 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Input } from "@/components/ui/input";
@@ -19,6 +25,8 @@ import {
 import { SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import type { CisTableInfo, CisTableQueryResponse } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
+
+import type { CisExportFormat } from "./cis-db-export";
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
@@ -42,6 +50,8 @@ interface BrowsePanelProps {
   canEnter: boolean;
   entryDisabledReason: string | null;
   onOpenEntry: () => void;
+  exporting: boolean;
+  onExport: (format: CisExportFormat) => void;
 }
 
 export function CisBrowsePanel({
@@ -63,11 +73,14 @@ export function CisBrowsePanel({
   onRefresh,
   canEnter,
   entryDisabledReason,
-  onOpenEntry
+  onOpenEntry,
+  exporting,
+  onExport
 }: BrowsePanelProps) {
   const { t } = useTranslation("cis-db");
   const hasTable = Boolean(selectedTable);
   const controlsDisabled = !profileId || tables.length === 0;
+  const canExport = Boolean(query && query.total > 0) && !loading && !exporting;
 
   const totalPages = query
     ? Math.max(1, Math.ceil(query.total / Math.max(1, query.pageSize)))
@@ -128,6 +141,43 @@ export function CisBrowsePanel({
             className={loading ? "animate-spin" : undefined}
           />
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              disabled={!canExport}
+              title={t("browseExportHint")}
+            >
+              <IconPlaceholder
+                lucide={exporting ? "Loader2" : "Download"}
+                hugeicons={exporting ? "Loading03Icon" : "Download01Icon"}
+                remixicon={exporting ? "RiLoader4Line" : "RiDownload2Line"}
+                className={exporting ? "animate-spin" : undefined}
+              />
+              {t("browseExport")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem disabled={!canExport} onSelect={() => onExport("csv")}>
+              <IconPlaceholder
+                lucide="FileText"
+                hugeicons="File02Icon"
+                remixicon="RiFileTextLine"
+              />
+              {t("browseExportCsv", { total: query?.total ?? 0 })}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canExport} onSelect={() => onExport("xlsx")}>
+              <IconPlaceholder
+                lucide="FileSpreadsheet"
+                hugeicons="Invoice01Icon"
+                remixicon="RiFileExcel2Line"
+              />
+              {t("browseExportXlsx", { total: query?.total ?? 0 })}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           type="button"
           size="default"
@@ -194,7 +244,11 @@ export function CisBrowsePanel({
                       <TableHead
                         key={column.name}
                         className="whitespace-nowrap"
-                        title={column.columnType}
+                        title={
+                          column.comment
+                            ? `${column.columnType}\n${column.comment}`
+                            : column.columnType
+                        }
                         aria-sort={
                           sorted ? (sortDir === "asc" ? "ascending" : "descending") : "none"
                         }

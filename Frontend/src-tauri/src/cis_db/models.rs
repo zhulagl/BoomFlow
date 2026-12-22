@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 fn default_host() -> String {
@@ -136,6 +138,7 @@ pub struct CisColumnMeta {
     pub column_key: String,
     pub enum_values: Vec<String>,
     pub character_set: Option<String>,
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -180,6 +183,29 @@ pub struct CisTableQueryResponse {
     pub total: i64,
     pub page: u32,
     pub page_size: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisExportTablePayload {
+    pub profile_id: String,
+    pub table: String,
+    #[serde(default)]
+    pub search: Option<String>,
+    #[serde(default)]
+    pub sort_by: Option<String>,
+    #[serde(default)]
+    pub sort_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisExportTableResponse {
+    pub table: String,
+    pub charset: String,
+    pub columns: Vec<CisColumnMeta>,
+    pub rows: Vec<serde_json::Map<String, serde_json::Value>>,
+    pub total: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -317,6 +343,37 @@ pub struct CisEntryRowResult {
     pub suggested_skip: bool,
     pub material_code_suggested: bool,
     pub schematic_part_suggested: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datasheet_plan: Option<CisDatasheetPlan>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisDatasheetPlan {
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_value: Option<String>,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisDatasheetArchiveResult {
+    pub index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_value: Option<String>,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -362,4 +419,160 @@ pub struct CisEntriesCommitResponse {
     pub inserted_count: usize,
     pub skipped_count: usize,
     pub inserted: Vec<CisEntryInsertedRow>,
+    #[serde(default)]
+    pub datasheet_results: Vec<CisDatasheetArchiveResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisFootprintConfigPayload {
+    #[serde(default)]
+    pub dra_dirs: Vec<String>,
+    #[serde(default)]
+    pub psm_dirs: Vec<String>,
+    #[serde(default)]
+    pub include_subdirs: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillBatchPayload {
+    pub profile_id: String,
+    pub table: String,
+    pub classification_id: i64,
+    pub queries: Vec<String>,
+    #[serde(default)]
+    pub footprint_config: Option<CisFootprintConfigPayload>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisFootprintCandidate {
+    pub name: String,
+    pub name_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dra_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub psm_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_count: Option<usize>,
+    pub geometry_confirmed: bool,
+    pub match_kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisFootprintMatch {
+    pub status: String,
+    pub requested_name: String,
+    pub generated_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_pin_count: Option<usize>,
+    pub candidates: Vec<CisFootprintCandidate>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CisStorageSettings {
+    pub nas_root: String,
+    pub dra_dirs: Vec<String>,
+    pub psm_dirs: Vec<String>,
+    pub include_subdirs: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisStorageSettingsInfo {
+    pub settings: CisStorageSettings,
+    pub default_nas_root: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillFieldSource {
+    pub field: String,
+    pub origin: String,
+    pub basis: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    pub requires_datasheet_confirmation: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillDatasheetSuggestion {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_value: Option<String>,
+    pub status: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillCandidate {
+    pub candidate_id: String,
+    pub lcsc_code: String,
+    pub mpn: String,
+    pub manufacturer: String,
+    pub name: String,
+    pub package_name: String,
+    pub description: String,
+    pub catalog_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datasheet_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock: Option<i64>,
+    pub exact_match: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_method: Option<String>,
+    pub fields: BTreeMap<String, String>,
+    pub field_sources: BTreeMap<String, CisAutofillFieldSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datasheet_suggestion: Option<CisAutofillDatasheetSuggestion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footprint_match: Option<CisFootprintMatch>,
+    pub warnings: Vec<CisRowIssue>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillRowResult {
+    pub index: usize,
+    pub input: String,
+    pub kind: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_selected_candidate_id: Option<String>,
+    pub candidates: Vec<CisAutofillCandidate>,
+    pub fields: BTreeMap<String, String>,
+    pub field_sources: BTreeMap<String, CisAutofillFieldSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datasheet_suggestion: Option<CisAutofillDatasheetSuggestion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queried_at_unix: Option<u64>,
+    pub warnings: Vec<CisRowIssue>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CisAutofillBatchResponse {
+    pub table: String,
+    pub catalog_version: String,
+    pub rows: Vec<CisAutofillRowResult>,
 }

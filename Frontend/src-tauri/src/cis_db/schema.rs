@@ -10,8 +10,37 @@ use super::models::{CisColumnMeta, CisTableInfo};
 pub const CLASSIFICATION_TABLE: &str = "物料编码分类";
 pub const TMP_TABLE: &str = "tmpprts";
 
-fn is_excluded_table(name: &str) -> bool {
-    name.eq_ignore_ascii_case(CLASSIFICATION_TABLE) || name.eq_ignore_ascii_case(TMP_TABLE)
+pub const CATEGORY_TABLES: [&str; 24] = [
+    "ic",
+    "三极管",
+    "二极管",
+    "五金",
+    "光电器件",
+    "光耦",
+    "发光器件",
+    "变压器",
+    "场效应管",
+    "开关",
+    "显示屏",
+    "机电",
+    "模块",
+    "滤波器",
+    "电压保护",
+    "电声",
+    "电容",
+    "电感",
+    "电流保护",
+    "电阻",
+    "线材",
+    "连接器",
+    "配件",
+    "频率控制",
+];
+
+pub fn is_category_table(name: &str) -> bool {
+    CATEGORY_TABLES
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(name.trim()))
 }
 
 fn row_text(row: &Row, index: usize) -> Option<String> {
@@ -30,7 +59,7 @@ pub fn list_category_tables(conn: &mut Conn) -> CommandResult<Vec<CisTableInfo>>
     let mut tables = Vec::new();
     for row in &rows {
         let Some(name) = row_text(row, 0) else { continue };
-        if is_excluded_table(&name) {
+        if !is_category_table(&name) {
             continue;
         }
         let collation = row_text(row, 1).unwrap_or_default();
@@ -61,7 +90,12 @@ pub fn resolve_category_table(conn: &mut Conn, requested: &str) -> CommandResult
             CommandError::new(
                 "CIS_DB_TABLE_NOT_ALLOWED",
                 format!("表 `{trimmed}` 不在 CIS 可访问的分类表白名单中。"),
-                "仅允许访问 24 张器件分类表；物料编码分类只读，tmpprts 不可访问。",
+                format!(
+                    "仅允许访问 {} 张器件分类表；{} 只读，{} 不可访问。",
+                    CATEGORY_TABLES.len(),
+                    CLASSIFICATION_TABLE,
+                    TMP_TABLE
+                ),
             )
         })
 }
@@ -198,7 +232,8 @@ pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumn
     let rows: Vec<Row> = conn
         .exec(
             "SELECT `COLUMN_NAME`, `COLUMN_TYPE`, `DATA_TYPE`, `IS_NULLABLE`, \
-                    `COLUMN_DEFAULT`, `EXTRA`, `COLUMN_KEY`, `CHARACTER_SET_NAME` \
+                    `COLUMN_DEFAULT`, `EXTRA`, `COLUMN_KEY`, `CHARACTER_SET_NAME`, \
+                    `COLUMN_COMMENT` \
              FROM `information_schema`.`COLUMNS` \
              WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? \
              ORDER BY `ORDINAL_POSITION` ASC",
@@ -223,6 +258,9 @@ pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumn
         let extra = row_text(row, 5).unwrap_or_default();
         let column_key = row_text(row, 6).unwrap_or_default();
         let character_set = row_text(row, 7);
+        let comment = row_text(row, 8)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         let max_length = parse_varchar_length(&column_type);
         let enum_values = if data_type == "enum" {
             parse_enum_values(&column_type)
@@ -240,6 +278,7 @@ pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumn
             column_key,
             enum_values,
             character_set,
+            comment,
         });
     }
     Ok(columns)
@@ -248,6 +287,23 @@ pub fn list_columns(conn: &mut Conn, table: &str) -> CommandResult<Vec<CisColumn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_table_whitelist_covers_24_distinct_tables_and_excludes_metadata() {
+        assert_eq!(CATEGORY_TABLES.len(), 24);
+        let mut lower: Vec<String> = CATEGORY_TABLES
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        lower.sort();
+        lower.dedup();
+        assert_eq!(lower.len(), 24);
+        assert!(is_category_table("IC"));
+        assert!(is_category_table("二极管"));
+        assert!(!is_category_table(CLASSIFICATION_TABLE));
+        assert!(!is_category_table(TMP_TABLE));
+        assert!(!is_category_table("future_table"));
+    }
 
     #[test]
     fn parses_varchar_length() {

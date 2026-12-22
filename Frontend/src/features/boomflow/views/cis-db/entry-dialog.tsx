@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -24,7 +24,16 @@ import {
   FieldTitle
 } from "@/components/ui/field";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
-import { Item, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle
+} from "@/components/ui/item";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -42,14 +51,21 @@ import {
   SHADCN_PANEL_RADIUS
 } from "@/features/boomflow/constants";
 import type {
+  CisAutofillBatchResponse,
+  CisAutofillCandidate,
+  CisAutofillFieldSource,
+  CisAutofillRowResult,
   CisClassificationRow,
   CisColumnMeta,
+  CisDatasheetPlan,
   CisEntriesCommitResponse,
   CisEntriesPreviewResponse,
   CisEntryDuplicateInfo,
   CisEntryRowPayload,
   CisEntryRowResult,
   CisExistingMatch,
+  CisFootprintConfigPayload,
+  CisFootprintMatch,
   CisModelInputKind,
   CisParseModelsResponse,
   CisProfileInfo,
@@ -81,16 +97,44 @@ interface EntryDraftRow {
   sourceToken: string | null;
   sourceKind: CisModelInputKind | string | null;
   fields: Record<string, string | null>;
+  fieldSources: Record<string, CisAutofillFieldSource>;
   clearedFields: string[];
   skip: boolean;
   skipUserOverride: boolean;
   autoSkipped: boolean;
   materialCodeAuto: boolean;
   schematicAuto: boolean;
+  autofill: CisAutofillRowResult | null;
+  selectedCandidateId: string | null;
   errors: CisRowIssue[];
   warnings: CisRowIssue[];
   duplicates: CisEntryDuplicateInfo;
   suggestedSkip: boolean;
+  datasheetPlan: CisDatasheetPlan | null;
+}
+
+const FOOTPRINT_HUB_CONFIG_STORAGE_KEY = "boomflow.footprintHub.config.v1";
+
+function readFootprintHubConfig(): CisFootprintConfigPayload | null {
+  try {
+    const raw = localStorage.getItem(FOOTPRINT_HUB_CONFIG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      draDirs?: unknown;
+      psmDirs?: unknown;
+      includeSubdirs?: unknown;
+    };
+    const draDirs = Array.isArray(parsed.draDirs)
+      ? parsed.draDirs.filter((value): value is string => typeof value === "string")
+      : [];
+    const psmDirs = Array.isArray(parsed.psmDirs)
+      ? parsed.psmDirs.filter((value): value is string => typeof value === "string")
+      : [];
+    if (draDirs.length === 0 && psmDirs.length === 0) return null;
+    return { draDirs, psmDirs, includeSubdirs: Boolean(parsed.includeSubdirs) };
+  } catch {
+    return null;
+  }
 }
 
 const INLINE_FIELD_WIDTHS: Record<string, string> = {
@@ -204,6 +248,308 @@ function kindBadgeVariant(kind: string): "default" | "secondary" | "outline" {
   return "outline";
 }
 
+function makeFieldSource(
+  field: string,
+  origin: string,
+  basis: string,
+  label: string
+): CisAutofillFieldSource {
+  return {
+    field,
+    origin,
+    basis,
+    label,
+    requiresDatasheetConfirmation: false
+  };
+}
+
+function inputFieldSource(field: string): CisAutofillFieldSource {
+  return makeFieldSource(field, "input", "S4", "输入");
+}
+
+function manualFieldSource(field: string): CisAutofillFieldSource {
+  return makeFieldSource(field, "manual", "S4", "手工");
+}
+
+function internalFieldSource(field: string, label: string): CisAutofillFieldSource {
+  return makeFieldSource(field, "internal", "I", label);
+}
+
+function sourceOriginKey(origin: string): string {
+  if (origin === "lcsc") return "entry.autofill.sourceLcsc";
+  if (origin === "internal") return "entry.autofill.sourceInternal";
+  if (origin === "local") return "entry.autofill.sourceLocal";
+  if (origin === "boomflow") return "entry.autofill.sourceBoomflow";
+  if (origin === "manual") return "entry.autofill.sourceManual";
+  if (origin === "input") return "entry.autofill.sourceInput";
+  return "entry.autofill.sourceUnknown";
+}
+
+function sourceBasisKey(source: CisAutofillFieldSource): string {
+  if (source.origin === "input") return "entry.autofill.basisInput";
+  if (source.origin === "manual") return "entry.autofill.basisManual";
+  if (source.basis === "S2") return "entry.autofill.basisPrefill";
+  if (source.basis === "T") return "entry.autofill.basisSnapshot";
+  if (source.basis === "I") return "entry.autofill.basisInternal";
+  return source.basis;
+}
+
+function formatSourceLabel(
+  source: CisAutofillFieldSource,
+  t: (key: string, options?: Record<string, unknown>) => string
+): string {
+  return t("entry.autofill.sourceLine", {
+    origin: t(sourceOriginKey(source.origin)),
+    basis: t(sourceBasisKey(source))
+  });
+}
+
+function formatUnixTime(unix: number | null | undefined): string {
+  if (!unix) return "";
+  try {
+    return new Date(unix * 1000).toLocaleString();
+  } catch {
+    return "";
+  }
+}
+
+function removeFieldSource(
+  sources: Record<string, CisAutofillFieldSource>,
+  fieldName: string
+): Record<string, CisAutofillFieldSource> {
+  if (!(fieldName in sources)) return sources;
+  const next = { ...sources };
+  delete next[fieldName];
+  return next;
+}
+
+function mergeCandidateIntoRow(
+  row: EntryDraftRow,
+  candidate: CisAutofillCandidate
+): EntryDraftRow {
+  const fields = { ...row.fields };
+  const fieldSources = { ...row.fieldSources };
+  let clearedFields = row.clearedFields;
+  let schematicAuto = row.schematicAuto;
+  let duplicateKeyChanged = false;
+
+  const previousCandidate =
+    row.selectedCandidateId && row.autofill
+      ? row.autofill.candidates.find(
+          (item) => item.candidateId === row.selectedCandidateId
+        ) ?? null
+      : null;
+
+  if (
+    previousCandidate &&
+    previousCandidate.candidateId !== candidate.candidateId
+  ) {
+    for (const [fieldName, previousValue] of Object.entries(
+      previousCandidate.fields
+    )) {
+      if (fieldName in candidate.fields) continue;
+      if (!(fieldName in fields)) continue;
+      if (clearedFields.includes(fieldName)) continue;
+      const currentSource = fieldSources[fieldName];
+      if (
+        !currentSource ||
+        currentSource.origin === "manual" ||
+        currentSource.origin === "input"
+      ) {
+        continue;
+      }
+      if (fields[fieldName] !== previousValue) continue;
+      fields[fieldName] = "";
+      delete fieldSources[fieldName];
+      if (DUPLICATE_KEY_FIELDS.has(fieldName)) {
+        duplicateKeyChanged = true;
+      }
+      if (fieldName === "Schematic_Part") {
+        schematicAuto = false;
+      }
+    }
+  }
+
+  for (const [fieldName, rawValue] of Object.entries(candidate.fields)) {
+    if (!(fieldName in fields)) continue;
+    if (clearedFields.includes(fieldName)) continue;
+    const currentSource = fieldSources[fieldName];
+    if (currentSource?.origin === "manual") continue;
+    if (fields[fieldName] !== rawValue) {
+      if (DUPLICATE_KEY_FIELDS.has(fieldName)) {
+        duplicateKeyChanged = true;
+      }
+      fields[fieldName] = rawValue;
+    }
+    fieldSources[fieldName] =
+      candidate.fieldSources[fieldName] ??
+      makeFieldSource(fieldName, "lcsc", "S2", "立创 · S2 预填");
+    if (fieldName === "Schematic_Part") {
+      schematicAuto = true;
+      clearedFields = clearedFields.filter((field) => field !== "Schematic_Part");
+    }
+  }
+
+  const unskipAutoRow = duplicateKeyChanged && row.autoSkipped && !row.skipUserOverride;
+  return {
+    ...row,
+    fields,
+    fieldSources,
+    clearedFields,
+    schematicAuto,
+    selectedCandidateId: candidate.candidateId,
+    autofill: row.autofill
+      ? {
+          ...row.autofill,
+          status: "matched",
+          message: null,
+          fields: { ...candidate.fields },
+          fieldSources: { ...candidate.fieldSources },
+          datasheetSuggestion: candidate.datasheetSuggestion ?? null,
+          warnings: candidate.warnings
+        }
+      : null,
+    skip: unskipAutoRow ? false : row.skip,
+    autoSkipped: unskipAutoRow ? false : row.autoSkipped,
+    errors: [],
+    warnings: candidate.warnings,
+    duplicates: duplicateKeyChanged ? emptyDuplicates() : row.duplicates,
+    suggestedSkip: duplicateKeyChanged ? false : row.suggestedSkip
+  };
+}
+
+function applyAutofillResult(
+  row: EntryDraftRow,
+  result: CisAutofillRowResult
+): EntryDraftRow {
+  if (result.status === "matched" && result.autoSelectedCandidateId) {
+    const candidate = result.candidates.find(
+      (item) => item.candidateId === result.autoSelectedCandidateId
+    );
+    if (candidate) {
+      return mergeCandidateIntoRow({ ...row, autofill: result }, candidate);
+    }
+  }
+  return {
+    ...row,
+    autofill: result,
+    selectedCandidateId: null
+  };
+}
+
+function applyAutofillResults(
+  rows: EntryDraftRow[],
+  response: CisAutofillBatchResponse
+): EntryDraftRow[] {
+  const byIndex = new Map<number, CisAutofillRowResult>();
+  for (const result of response.rows) {
+    byIndex.set(result.index, result);
+  }
+  return rows.map((row, index) => {
+    const result = byIndex.get(index);
+    return result ? applyAutofillResult(row, result) : row;
+  });
+}
+
+function autofillStatusLabelKey(status: string): string {
+  if (status === "matched") return "entry.autofill.statusMatched";
+  if (status === "needs_selection") return "entry.autofill.statusNeedsSelection";
+  if (status === "no_match") return "entry.autofill.statusNoMatch";
+  if (status === "error") return "entry.autofill.statusError";
+  return "entry.autofill.statusNoMatch";
+}
+
+function autofillStatusVariant(
+  status: string
+): "secondary" | "outline" | "destructive" | "default" {
+  if (status === "matched") return "secondary";
+  if (status === "error") return "destructive";
+  if (status === "needs_selection") return "default";
+  return "outline";
+}
+
+const FOOTPRINT_STATUS_LABEL_KEYS: Record<string, string> = {
+  reused_exact: "entry.footprint.statusReusedExact",
+  reused_alias: "entry.footprint.statusReusedAlias",
+  needs_confirmation: "entry.footprint.statusNeedsConfirmation",
+  name_conflict: "entry.footprint.statusNameConflict",
+  not_configured: "entry.footprint.statusNotConfigured",
+  no_match: "entry.footprint.statusNoMatch"
+};
+
+function footprintStatusLabelKey(status: string): string {
+  return FOOTPRINT_STATUS_LABEL_KEYS[status] ?? "entry.footprint.statusNoMatch";
+}
+
+function footprintStatusVariant(
+  status: string
+): "secondary" | "outline" | "destructive" | "default" {
+  if (status === "reused_exact" || status === "reused_alias") return "secondary";
+  if (status === "name_conflict") return "destructive";
+  if (status === "needs_confirmation") return "default";
+  return "outline";
+}
+
+const DATASHEET_PLAN_STATUS_LABEL_KEYS: Record<string, string> = {
+  ready: "entry.datasheetPlan.statusReady",
+  manual_kept: "entry.datasheetPlan.statusManualKept",
+  missing_nas_dir: "entry.datasheetPlan.statusMissingNasDir",
+  missing_identity: "entry.datasheetPlan.statusMissingIdentity",
+  path_too_long: "entry.datasheetPlan.statusPathTooLong",
+  invalid_path: "entry.datasheetPlan.statusInvalidPath"
+};
+
+function datasheetPlanStatusLabelKey(status: string): string {
+  return (
+    DATASHEET_PLAN_STATUS_LABEL_KEYS[status] ?? "entry.datasheetPlan.statusMissingIdentity"
+  );
+}
+
+function isDatasheetPlanManualStatus(status: string): boolean {
+  return !["ready", "manual_kept"].includes(status);
+}
+
+function datasheetPlanStatusVariant(
+  status: string
+): "secondary" | "outline" | "destructive" | "default" {
+  if (status === "ready") return "secondary";
+  if (status === "manual_kept") return "outline";
+  return "destructive";
+}
+
+const DATASHEET_ARCHIVE_STATUS_LABEL_KEYS: Record<string, string> = {
+  archived: "entry.datasheetArchive.statusArchived",
+  reused: "entry.datasheetArchive.statusReused",
+  manual_kept: "entry.datasheetArchive.statusManualKept",
+  no_channel: "entry.datasheetArchive.statusNoChannel",
+  download_failed: "entry.datasheetArchive.statusDownloadFailed",
+  archive_failed: "entry.datasheetArchive.statusArchiveFailed",
+  nas_unavailable: "entry.datasheetArchive.statusNasUnavailable",
+  missing_nas_dir: "entry.datasheetArchive.statusMissingNasDir",
+  missing_identity: "entry.datasheetArchive.statusMissingIdentity",
+  path_too_long: "entry.datasheetArchive.statusPathTooLong",
+  invalid_path: "entry.datasheetArchive.statusInvalidPath"
+};
+
+function datasheetArchiveStatusLabelKey(status: string): string {
+  return (
+    DATASHEET_ARCHIVE_STATUS_LABEL_KEYS[status] ??
+    "entry.datasheetArchive.statusDownloadFailed"
+  );
+}
+
+function isDatasheetArchiveFailure(status: string): boolean {
+  return !["archived", "reused", "manual_kept"].includes(status);
+}
+
+function datasheetArchiveStatusVariant(
+  status: string
+): "secondary" | "outline" | "destructive" | "default" {
+  if (status === "archived" || status === "reused") return "secondary";
+  if (status === "manual_kept") return "outline";
+  return "destructive";
+}
+
 export function CisEntryDialog({
   profile,
   classification,
@@ -222,6 +568,12 @@ export function CisEntryDialog({
   const [parseResponse, setParseResponse] = useState<CisParseModelsResponse | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [autofillRunning, setAutofillRunning] = useState(false);
+  const [autofillProgress, setAutofillProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [autofillError, setAutofillError] = useState<string | null>(null);
 
   const [rows, setRows] = useState<EntryDraftRow[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -243,11 +595,36 @@ export function CisEntryDialog({
 
   const rowIdRef = useRef(0);
   const dupRequestRef = useRef(0);
+  const autofillRunRef = useRef<string | null>(null);
   const rowsRef = useRef<EntryDraftRow[]>([]);
 
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = boomflowApi.onCisDbAutofillProgress((event) => {
+        if (!event || !event.runId || event.runId !== autofillRunRef.current) return;
+        setAutofillProgress({ completed: event.completed, total: event.total });
+        setRows((prev) => {
+          if (event.row.index < 0 || event.row.index >= prev.length) return prev;
+          const updated = prev.map((row, index) =>
+            index === event.row.index ? applyAutofillResult(row, event.row) : row
+          );
+          rowsRef.current = updated;
+          return updated;
+        });
+      });
+    } catch {
+      // Browser/non-Tauri preview falls back to the final batch response.
+    }
+    return () => {
+      autofillRunRef.current = null;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -307,6 +684,27 @@ export function CisEntryDialog({
     [rows]
   );
 
+  const autofillStats = useMemo(() => {
+    let matched = 0;
+    let select = 0;
+    let none = 0;
+    let errors = 0;
+    for (const row of rows) {
+      const status = row.autofill?.status;
+      if (status === "matched") matched += 1;
+      else if (status === "needs_selection") select += 1;
+      else if (status === "no_match") none += 1;
+      else if (status === "error") errors += 1;
+    }
+    return {
+      matched,
+      select,
+      none,
+      errors,
+      total: matched + select + none + errors
+    };
+  }, [rows]);
+
   const combinedWarnings = useMemo(() => {
     const messages = [
       ...suggestWarnings,
@@ -322,10 +720,10 @@ export function CisEntryDialog({
       (parseResponse.exceedsLimit || parseResponse.uniqueCount > ENTRY_BATCH_LIMIT)
   );
 
-  const busy = generating || previewing || committing;
+  const busy = generating || autofillRunning || previewing || committing;
   const readOnlyBlocked = profile.readOnly;
   const controlsDisabled = busy || Boolean(commitResult) || readOnlyBlocked;
-  const closeDisabled = committing || previewing || generating;
+  const closeDisabled = committing || previewing || generating || autofillRunning;
   const previewDisabled =
     rows.length === 0 ||
     exceedsLimit ||
@@ -440,7 +838,10 @@ export function CisEntryDialog({
                   materialCodeAuto: false,
                   fields: row.materialCodeAuto
                     ? { ...row.fields, 物料编码: "" }
-                    : row.fields
+                    : row.fields,
+                  fieldSources: row.materialCodeAuto
+                    ? removeFieldSource(row.fieldSources, "物料编码")
+                    : row.fieldSources
                 };
               } else if (shouldUnskip) {
                 next = {
@@ -452,7 +853,8 @@ export function CisEntryDialog({
                 next = {
                   ...next,
                   materialCodeAuto: false,
-                  fields: { ...row.fields, 物料编码: "" }
+                  fields: { ...row.fields, 物料编码: "" },
+                  fieldSources: removeFieldSource(row.fieldSources, "物料编码")
                 };
               }
               return next;
@@ -500,6 +902,7 @@ export function CisEntryDialog({
             return {
               ...row,
               fields: { ...row.fields, 物料编码: "" },
+              fieldSources: removeFieldSource(row.fieldSources, "物料编码"),
               materialCodeAuto: false,
               errors: [],
               warnings: [],
@@ -510,21 +913,26 @@ export function CisEntryDialog({
           return row;
         }
         const fields = { ...row.fields, [columnName]: value };
+        const fieldSources = { ...row.fieldSources };
+        const blank = value === null || value.trim() === "";
+        if (blank) {
+          delete fieldSources[columnName];
+        } else {
+          fieldSources[columnName] = manualFieldSource(columnName);
+        }
         if (clearSchematicAuto) {
           fields["Schematic_Part"] = "";
+          delete fieldSources["Schematic_Part"];
         }
-        let clearedFields = row.clearedFields;
-        if (columnName === "Schematic_Part") {
-          const cleared = value === null || value.trim() === "";
-          clearedFields = cleared
-            ? Array.from(new Set([...clearedFields, "Schematic_Part"]))
-            : clearedFields.filter((field) => field !== "Schematic_Part");
-        }
+        const clearedFields = blank
+          ? Array.from(new Set([...row.clearedFields, columnName]))
+          : row.clearedFields.filter((field) => field !== columnName);
         const unskipAutoRow =
           duplicateKeyChanged && row.autoSkipped && !row.skipUserOverride;
         return {
           ...row,
           fields,
+          fieldSources,
           clearedFields,
           skip: unskipAutoRow ? false : row.skip,
           autoSkipped: unskipAutoRow ? false : row.autoSkipped,
@@ -537,7 +945,8 @@ export function CisEntryDialog({
           errors: [],
           warnings: [],
           duplicates: duplicateKeyChanged ? emptyDuplicates() : row.duplicates,
-          suggestedSkip: duplicateKeyChanged ? false : row.suggestedSkip
+          suggestedSkip: duplicateKeyChanged ? false : row.suggestedSkip,
+          datasheetPlan: null
         };
       })
     );
@@ -557,12 +966,14 @@ export function CisEntryDialog({
         };
         if (row.materialCodeAuto) {
           next.fields = { ...row.fields, 物料编码: "" };
+          next.fieldSources = removeFieldSource(row.fieldSources, "物料编码");
           next.materialCodeAuto = false;
         }
         if (row.key === key) {
           next.skip = skip;
           next.skipUserOverride = true;
           next.autoSkipped = false;
+          next.datasheetPlan = null;
         }
         return next;
       })
@@ -577,7 +988,12 @@ export function CisEntryDialog({
     const remaining = snapshot.filter((row) => row.key !== key);
     const updated = remaining.map((row) =>
       row.materialCodeAuto
-        ? { ...row, materialCodeAuto: false, fields: { ...row.fields, 物料编码: "" } }
+        ? {
+            ...row,
+            materialCodeAuto: false,
+            fields: { ...row.fields, 物料编码: "" },
+            fieldSources: removeFieldSource(row.fieldSources, "物料编码")
+          }
         : row
     );
     setRows(updated);
@@ -601,6 +1017,8 @@ export function CisEntryDialog({
     setCodePrefix(classification.codePrefix);
     setSuggestWarnings([]);
     setSuggestError(null);
+    setAutofillRunning(false);
+    setAutofillError(null);
     setPreview(null);
     setPreviewStale(false);
     setPreviewError(null);
@@ -608,7 +1026,7 @@ export function CisEntryDialog({
   };
 
   const handleParseAndGenerate = async () => {
-    if (generating || previewing || committing) return;
+    if (generating || autofillRunning || previewing || committing) return;
     const trimmed = modelText.trim();
     if (!trimmed) {
       setParseResponse(null);
@@ -644,10 +1062,13 @@ export function CisEntryDialog({
         if ("Schematic_Part" in fields) {
           fields["Schematic_Part"] = "";
         }
-        if (token.kind === "mpn") {
+        const fieldSources: Record<string, CisAutofillFieldSource> = {};
+        if (token.kind === "mpn" && "原厂料号" in fields) {
           assignFieldIfPresent(fields, "原厂料号", token.raw);
-        } else if (token.kind === "lcsc_code") {
+          fieldSources["原厂料号"] = inputFieldSource("原厂料号");
+        } else if (token.kind === "lcsc_code" && "立创料号" in fields) {
           assignFieldIfPresent(fields, "立创料号", token.raw);
+          fieldSources["立创料号"] = inputFieldSource("立创料号");
         }
         rowIdRef.current += 1;
         return {
@@ -655,16 +1076,20 @@ export function CisEntryDialog({
           sourceToken: token.raw,
           sourceKind: token.kind,
           fields,
+          fieldSources,
           clearedFields: [],
           skip: false,
           skipUserOverride: false,
           autoSkipped: false,
           materialCodeAuto: false,
           schematicAuto: false,
+          autofill: null,
+          selectedCandidateId: null,
           errors: [],
           warnings: [],
           duplicates: emptyDuplicates(),
-          suggestedSkip: false
+          suggestedSkip: false,
+          datasheetPlan: null
         };
       });
 
@@ -680,6 +1105,7 @@ export function CisEntryDialog({
         setSuggestWarnings(suggestion.warnings);
         nextRows = nextRows.map((row, index) => {
           const fields = { ...row.fields };
+          const fieldSources = { ...row.fieldSources };
           let materialCodeAuto = false;
           let schematicAuto = false;
           if ("物料编码" in fields) {
@@ -687,12 +1113,20 @@ export function CisEntryDialog({
             if (code) {
               fields["物料编码"] = code;
               materialCodeAuto = true;
+              fieldSources["物料编码"] = internalFieldSource(
+                "物料编码",
+                "物料编码规则"
+              );
             }
           }
           if ("Part_Type" in fields && suggestion.partTypeDefault) {
             const current = fields["Part_Type"];
             if (current === null || current.trim() === "" || isEntryPlaceholderValue(current)) {
               fields["Part_Type"] = suggestion.partTypeDefault;
+              fieldSources["Part_Type"] = internalFieldSource(
+                "Part_Type",
+                "物料编码分类默认"
+              );
             }
           }
           if ("Schematic_Part" in fields && suggestion.schematicPrefix) {
@@ -708,11 +1142,16 @@ export function CisEntryDialog({
             if (mpn && blank) {
               fields["Schematic_Part"] = `${suggestion.schematicPrefix}\\${mpn}`;
               schematicAuto = true;
+              fieldSources["Schematic_Part"] = internalFieldSource(
+                "Schematic_Part",
+                "库路径前缀"
+              );
             }
           }
           return {
             ...row,
             fields,
+            fieldSources,
             materialCodeAuto,
             schematicAuto
           };
@@ -726,6 +1165,39 @@ export function CisEntryDialog({
       setRows(nextRows);
       rowsRef.current = nextRows;
       setSelectedKey(nextRows[0]?.key ?? null);
+      const runId = `autofill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      autofillRunRef.current = runId;
+      setAutofillRunning(true);
+      setAutofillProgress({ completed: 0, total: parsed.tokens.length });
+      setAutofillError(null);
+      try {
+        const footprintConfig = readFootprintHubConfig();
+        const autofill = await boomflowApi.cisDbAutofillBatch({
+          profileId: profile.id,
+          table,
+          classificationId: classification.id,
+          queries: parsed.tokens.map((token) => token.raw),
+          footprintConfig,
+          runId
+        });
+        if (autofillRunRef.current !== runId) return;
+        setRows((prev) => {
+          const updated = applyAutofillResults(prev, autofill);
+          rowsRef.current = updated;
+          return updated;
+        });
+      } catch (error) {
+        if (autofillRunRef.current !== runId) return;
+        setAutofillError(
+          formatResolvedError(resolveError(error, "CIS_DB_AUTOFILL_FAILED"))
+        );
+      } finally {
+        if (autofillRunRef.current === runId) {
+          setAutofillRunning(false);
+          setAutofillProgress(null);
+          autofillRunRef.current = null;
+        }
+      }
     } catch (error) {
       setParseResponse(null);
       setParseError(
@@ -751,9 +1223,23 @@ export function CisEntryDialog({
       const result = resultByKey.get(row.key);
       if (!result) return row;
       const fields = { ...row.fields, ...result.fields };
+      const fieldSources = { ...row.fieldSources };
+      if (result.materialCodeSuggested && "物料编码" in fields) {
+        fieldSources["物料编码"] = internalFieldSource(
+          "物料编码",
+          "物料编码规则"
+        );
+      }
+      if (result.schematicPartSuggested && "Schematic_Part" in fields) {
+        fieldSources["Schematic_Part"] = internalFieldSource(
+          "Schematic_Part",
+          "库路径前缀"
+        );
+      }
       let next: EntryDraftRow = {
         ...row,
         fields,
+        fieldSources,
         clearedFields: result.schematicPartSuggested
           ? row.clearedFields.filter((field) => field !== "Schematic_Part")
           : row.clearedFields,
@@ -766,7 +1252,8 @@ export function CisEntryDialog({
           : row.materialCodeAuto,
         schematicAuto: result.schematicPartSuggested
           ? true
-          : row.schematicAuto
+          : row.schematicAuto,
+        datasheetPlan: result.datasheetPlan ?? null
       };
       if (result.suggestedSkip && !row.skip && !row.skipUserOverride) {
         next = {
@@ -794,7 +1281,8 @@ export function CisEntryDialog({
               ? {
                   ...row,
                   materialCodeAuto: false,
-                  fields: { ...row.fields, 物料编码: "" }
+                  fields: { ...row.fields, 物料编码: "" },
+                  fieldSources: removeFieldSource(row.fieldSources, "物料编码")
                 }
               : row
           )
@@ -803,7 +1291,7 @@ export function CisEntryDialog({
   };
 
   const handlePreview = async () => {
-    if (previewing || committing || generating || commitResult) return;
+    if (previewing || committing || generating || autofillRunning || commitResult) return;
     if (readOnlyBlocked) {
       setPreviewError(t("entry.readOnlyBlocked"));
       return;
@@ -845,7 +1333,7 @@ export function CisEntryDialog({
   };
 
   const handleCommit = async () => {
-    if (committing || previewing || generating || commitResult) return;
+    if (committing || previewing || generating || autofillRunning || commitResult) return;
     if (readOnlyBlocked) {
       setCommitError(t("entry.readOnlyBlocked"));
       return;
@@ -893,9 +1381,71 @@ export function CisEntryDialog({
     setParseResponse(null);
     setParseError(null);
     setGenerating(false);
+    setAutofillRunning(false);
+    setAutofillError(null);
     setPreviewing(false);
     setCommitResult(null);
     setCommitting(false);
+  };
+
+  const handleSelectCandidate = (key: string, candidateId: string) => {
+    if (!candidateId || controlsDisabled) return;
+    setSelectedKey(key);
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.key !== key) return row;
+        const candidate = row.autofill?.candidates.find(
+          (item) => item.candidateId === candidateId
+        );
+        if (!candidate) return row;
+        return mergeCandidateIntoRow(row, candidate);
+      })
+    );
+    if (preview) setPreviewStale(true);
+  };
+
+  const handleAdoptFootprintCandidate = (
+    rowKey: string,
+    candidateName: string,
+    evidence: string | null
+  ) => {
+    if (controlsDisabled) return;
+    setSelectedKey(rowKey);
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        const columnName = Object.keys(row.fields).find(
+          (name) => name.toLowerCase() === "pcb_footprint"
+        );
+        if (!columnName) return row;
+        return {
+          ...row,
+          fields: { ...row.fields, [columnName]: candidateName },
+          fieldSources: {
+            ...row.fieldSources,
+            [columnName]: {
+              field: columnName,
+              origin: "local",
+              basis: "I",
+              label: t("entry.autofill.localReuseLabel"),
+              evidence,
+              requiresDatasheetConfirmation: false
+            }
+          },
+          clearedFields: row.clearedFields.filter((field) => field !== columnName),
+          errors: row.errors.filter(
+            (issue) =>
+              issue.column !== columnName &&
+              !issue.code.startsWith("CIS_AUTOFILL_FOOTPRINT_")
+          ),
+          warnings: row.warnings.filter(
+            (issue) => !issue.code.startsWith("CIS_AUTOFILL_FOOTPRINT_")
+          ),
+          datasheetPlan: null
+        };
+      })
+    );
+    if (preview) setPreviewStale(true);
   };
 
   const handleRequestClose = (nextOpen: boolean) => {
@@ -972,6 +1522,112 @@ export function CisEntryDialog({
       )
     : [];
 
+  const selectedCandidate = useMemo(() => {
+    if (!selectedRow?.selectedCandidateId || !selectedRow.autofill) return null;
+    return (
+      selectedRow.autofill.candidates.find(
+        (candidate) => candidate.candidateId === selectedRow.selectedCandidateId
+      ) ?? null
+    );
+  }, [selectedRow]);
+
+  const datasheetSuggestion =
+    selectedCandidate?.datasheetSuggestion ??
+    selectedRow?.autofill?.datasheetSuggestion ??
+    null;
+
+  const selectedFootprintMatch: CisFootprintMatch | null =
+    selectedCandidate?.footprintMatch ?? null;
+  const selectedFootprintColumn = selectedRow
+    ? Object.keys(selectedRow.fields).find(
+        (name) => name.toLowerCase() === "pcb_footprint"
+      ) ?? null
+    : null;
+  const currentFootprintValue =
+    selectedRow && selectedFootprintColumn
+      ? selectedRow.fields[selectedFootprintColumn] ?? ""
+      : "";
+  const currentFootprintOrigin =
+    selectedRow && selectedFootprintColumn
+      ? selectedRow.fieldSources[selectedFootprintColumn]?.origin ?? null
+      : null;
+  const visibleDatasheetPlan =
+    selectedRow?.datasheetPlan && !previewStale ? selectedRow.datasheetPlan : null;
+
+  const fieldSourceEntries = useMemo(() => {
+    if (!selectedRow) return [];
+    return Object.entries(selectedRow.fieldSources).filter(
+      ([fieldName, source]) =>
+        source &&
+        source.origin !== "manual" &&
+        source.origin !== "input" &&
+        Boolean(selectedRow.fields[fieldName])
+    );
+  }, [selectedRow]);
+
+  const renderAutofillStatusBadge = (row: EntryDraftRow): ReactNode => {
+    if (autofillRunning && !row.autofill) {
+      return (
+        <Badge variant="outline">
+          <IconPlaceholder
+            lucide="Loader2"
+            hugeicons="Loading03Icon"
+            remixicon="RiLoader4Line"
+            className="animate-spin"
+          />
+          {t("entry.autofill.statusQuerying")}
+        </Badge>
+      );
+    }
+    if (!row.autofill) return null;
+    return (
+      <Badge variant={autofillStatusVariant(row.autofill.status)}>
+        {t(autofillStatusLabelKey(row.autofill.status))}
+      </Badge>
+    );
+  };
+
+  const renderFieldBadges = (
+    row: EntryDraftRow,
+    columnName: string
+  ): ReactNode => {
+    const badges: ReactNode[] = [];
+    if (columnName === "物料编码" && row.materialCodeAuto) {
+      badges.push(
+        <Badge key="auto-code" variant="secondary">
+          {t("entry.autoCodeBadge")}
+        </Badge>
+      );
+    }
+    if (columnName === "Schematic_Part" && row.schematicAuto) {
+      badges.push(
+        <Badge key="auto-schematic" variant="secondary">
+          {t("entry.autoSchematicBadge")}
+        </Badge>
+      );
+    }
+    const source = row.fieldSources[columnName];
+    if (source) {
+      badges.push(
+        <Badge
+          key="source"
+          variant="outline"
+          title={source.evidence ?? formatSourceLabel(source, t)}
+        >
+          {formatSourceLabel(source, t)}
+        </Badge>
+      );
+      if (source.requiresDatasheetConfirmation) {
+        badges.push(
+          <Badge key="pending-datasheet" variant="outline">
+            {t("entry.autofill.pendingDatasheet")}
+          </Badge>
+        );
+      }
+    }
+    return badges.length > 0 ? <>{badges}</> : null;
+  };
+
   return (
     <Dialog open onOpenChange={handleRequestClose}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-6xl">
@@ -1042,6 +1698,53 @@ export function CisEntryDialog({
                       </Badge>
                     ))}
                   </div>
+                  {commitResult.datasheetResults.length > 0 ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium">
+                        {t("entry.datasheetArchive.title")}
+                      </span>
+                      <ItemGroup className="gap-1.5">
+                        {commitResult.datasheetResults.map((item) => (
+                          <Item
+                            key={item.clientId ?? `datasheet-${item.index}`}
+                            variant="muted"
+                            size="sm"
+                          >
+                            <ItemContent className="min-w-0">
+                              <ItemTitle className="line-clamp-none flex w-full flex-wrap items-center gap-1.5 text-xs">
+                                <span>
+                                  {t("entry.rowNumber", { index: item.index + 1 })}
+                                </span>
+                                <Badge
+                                  variant={datasheetArchiveStatusVariant(item.status)}
+                                >
+                                  {t(datasheetArchiveStatusLabelKey(item.status))}
+                                </Badge>
+                                {isDatasheetArchiveFailure(item.status) ? (
+                                  <Badge variant="destructive">
+                                    {t("entry.datasheetArchive.manualNeeded")}
+                                  </Badge>
+                                ) : null}
+                              </ItemTitle>
+                              <ItemDescription className="line-clamp-none break-words text-xs">
+                                {item.message}
+                              </ItemDescription>
+                              {item.fieldValue ? (
+                                <code className="break-all font-mono text-xs">
+                                  {item.fieldValue}
+                                </code>
+                              ) : null}
+                              {item.detail ? (
+                                <span className="break-all text-xs text-muted-foreground">
+                                  {item.detail}
+                                </span>
+                              ) : null}
+                            </ItemContent>
+                          </Item>
+                        ))}
+                      </ItemGroup>
+                    </div>
+                  ) : null}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -1220,6 +1923,38 @@ export function CisEntryDialog({
                 {t("entry.rowsTitle", { active: activeCount, skipped: skippedCount })}
               </FieldLegend>
               <div className="flex flex-wrap items-center gap-1.5">
+                {autofillRunning ? (
+                  <Badge variant="outline">
+                    <IconPlaceholder
+                      lucide="Loader2"
+                      hugeicons="Loading03Icon"
+                      remixicon="RiLoader4Line"
+                      className="animate-spin"
+                    />
+                    {autofillProgress
+                      ? t("entry.autofill.progress", {
+                          completed: autofillProgress.completed,
+                          total: autofillProgress.total
+                        })
+                      : t("entry.autofill.statusQuerying")}
+                  </Badge>
+                ) : null}
+                {autofillStats.total > 0 ? (
+                  <Badge variant={autofillStats.errors > 0 ? "destructive" : "secondary"}>
+                    {autofillStats.errors > 0
+                      ? t("entry.autofill.summaryWithErrors", {
+                          matched: autofillStats.matched,
+                          select: autofillStats.select,
+                          none: autofillStats.none,
+                          errors: autofillStats.errors
+                        })
+                      : t("entry.autofill.summary", {
+                          matched: autofillStats.matched,
+                          select: autofillStats.select,
+                          none: autofillStats.none
+                        })}
+                  </Badge>
+                ) : null}
                 {duplicateChecking ? (
                   <Badge variant="outline">
                     <IconPlaceholder
@@ -1246,6 +1981,15 @@ export function CisEntryDialog({
                   <AlertTitle>{t("entry.duplicateCheckErrorTitle")}</AlertTitle>
                   <AlertDescription className="break-words text-xs">
                     {duplicateError}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {autofillError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>{t("entry.autofill.errorTitle")}</AlertTitle>
+                  <AlertDescription className="break-words text-xs">
+                    {autofillError}
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -1349,6 +2093,7 @@ export function CisEntryDialog({
                               ))}
                               <TableCell className="align-top">
                                 <div className="flex max-w-64 flex-wrap gap-1">
+                                  {renderAutofillStatusBadge(row)}
                                   {row.sourceKind === "spec_description" ? (
                                     <Badge
                                       variant="outline"
@@ -1483,6 +2228,7 @@ export function CisEntryDialog({
                   {selectedRow.schematicAuto ? (
                     <Badge variant="secondary">{t("entry.autoSchematicBadge")}</Badge>
                   ) : null}
+                  {renderAutofillStatusBadge(selectedRow)}
                 </div>
                 <FieldDescription>{t("entry.detailHint")}</FieldDescription>
                 <Field orientation="horizontal">
@@ -1501,6 +2247,276 @@ export function CisEntryDialog({
                     </FieldDescription>
                   </FieldContent>
                 </Field>
+
+                {selectedRow.autofill?.message ? (
+                  <Alert
+                    variant={
+                      selectedRow.autofill.status === "error"
+                        ? "destructive"
+                        : "default"
+                    }
+                  >
+                    <AlertTitle>
+                      {t(autofillStatusLabelKey(selectedRow.autofill.status))}
+                    </AlertTitle>
+                    <AlertDescription className="break-words text-xs">
+                      {selectedRow.autofill.message}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+
+                {selectedRow.autofill &&
+                selectedRow.autofill.candidates.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium">
+                        {t("entry.autofill.candidateTitle", {
+                          count: selectedRow.autofill.candidates.length
+                        })}
+                      </span>
+                      {selectedRow.autofill.queriedAtUnix ? (
+                        <Badge variant="outline">
+                          {t("entry.autofill.queriedAt", {
+                            time: formatUnixTime(selectedRow.autofill.queriedAtUnix)
+                          })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {t("entry.autofill.candidateHint")}
+                    </p>
+                    <RadioGroup
+                      value={selectedRow.selectedCandidateId ?? undefined}
+                      disabled={controlsDisabled}
+                      onValueChange={(value) =>
+                        handleSelectCandidate(selectedRow.key, value)
+                      }
+                      className="flex flex-col gap-2"
+                    >
+                      <ItemGroup className="gap-1.5">
+                        {selectedRow.autofill.candidates.map(
+                          (candidate, candidateIndex) => {
+                            const selected =
+                              selectedRow.selectedCandidateId ===
+                              candidate.candidateId;
+                            const radioId = `cis-autofill-${selectedRow.key}-${candidateIndex}`;
+                            return (
+                              <Item
+                                key={candidate.candidateId}
+                                asChild
+                                variant={selected ? "outline" : "muted"}
+                                size="sm"
+                                className={cn(selected && "ring-1 ring-primary")}
+                              >
+                                <label htmlFor={radioId} className="cursor-pointer">
+                                  <ItemMedia variant="icon">
+                                    <RadioGroupItem
+                                      value={candidate.candidateId}
+                                      id={radioId}
+                                      aria-label={t(
+                                        "entry.autofill.candidateSelectAria",
+                                        {
+                                          lcsc: candidate.lcscCode || "-",
+                                          mpn: candidate.mpn || "-"
+                                        }
+                                      )}
+                                    />
+                                  </ItemMedia>
+                                  <ItemContent className="min-w-0">
+                                    <ItemTitle className="line-clamp-none flex w-full flex-wrap items-center gap-1.5 font-mono text-xs">
+                                      <span>{candidate.lcscCode || "-"}</span>
+                                      <span>{candidate.mpn || "-"}</span>
+                                      {candidate.manufacturer ? (
+                                        <span className="font-sans text-muted-foreground">
+                                          {candidate.manufacturer}
+                                        </span>
+                                      ) : null}
+                                      {selected ? (
+                                        <Badge variant="secondary">
+                                          {t("entry.autofill.candidateSelected")}
+                                        </Badge>
+                                      ) : null}
+                                      <Badge
+                                        variant={
+                                          candidate.exactMatch
+                                            ? "secondary"
+                                            : "outline"
+                                        }
+                                      >
+                                        {candidate.exactMatch
+                                          ? t("entry.autofill.candidateExact")
+                                          : t("entry.autofill.candidateNear")}
+                                      </Badge>
+                                    </ItemTitle>
+                                    <ItemDescription className="line-clamp-none break-words text-xs">
+                                      {[candidate.name, candidate.description]
+                                        .filter(Boolean)
+                                        .join(" · ") || "-"}
+                                    </ItemDescription>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                      {candidate.packageName ? (
+                                        <span>
+                                          {t("entry.autofill.candidatePackage", {
+                                            value: candidate.packageName
+                                          })}
+                                        </span>
+                                      ) : null}
+                                      {typeof candidate.price === "number" ? (
+                                        <span>
+                                          {t("entry.autofill.candidatePrice", {
+                                            value: `¥${candidate.price}`
+                                          })}
+                                        </span>
+                                      ) : null}
+                                      {typeof candidate.stock === "number" ? (
+                                        <span>
+                                          {t("entry.autofill.candidateStock", {
+                                            value: candidate.stock
+                                          })}
+                                        </span>
+                                      ) : null}
+                                      {candidate.installMethod ? (
+                                        <span>
+                                          {t("entry.autofill.candidateInstall", {
+                                            value: candidate.installMethod
+                                          })}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    {candidate.warnings.length > 0 ? (
+                                      <ul className="list-disc space-y-0.5 pl-4 text-xs text-destructive">
+                                        {candidate.warnings.map(
+                                          (warning, warningIndex) => (
+                                            <li
+                                              key={`${warning.code}-${warningIndex}`}
+                                              className="break-words"
+                                            >
+                                              {warning.message}
+                                            </li>
+                                          )
+                                        )}
+                                      </ul>
+                                    ) : null}
+                                  </ItemContent>
+                                </label>
+                              </Item>
+                            );
+                          }
+                        )}
+                      </ItemGroup>
+                    </RadioGroup>
+                  </div>
+                ) : null}
+
+                {selectedFootprintMatch ? (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-2 border border-border p-3",
+                      SHADCN_ITEM_RADIUS
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium">
+                        {t("entry.footprint.title")}
+                      </span>
+                      <Badge variant={footprintStatusVariant(selectedFootprintMatch.status)}>
+                        {t(footprintStatusLabelKey(selectedFootprintMatch.status))}
+                      </Badge>
+                      {typeof selectedFootprintMatch.expectedPinCount === "number" ? (
+                        <Badge variant="outline">
+                          {t("entry.footprint.expectedPins", {
+                            count: selectedFootprintMatch.expectedPinCount
+                          })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="break-words text-xs text-muted-foreground">
+                      {selectedFootprintMatch.message}
+                    </p>
+                    {selectedFootprintMatch.generatedName ? (
+                      <span className="break-all text-xs text-muted-foreground">
+                        {t("entry.footprint.generatedName", {
+                          value: selectedFootprintMatch.generatedName
+                        })}
+                      </span>
+                    ) : null}
+                    {selectedFootprintMatch.candidates.length > 0 ? (
+                      <ItemGroup className="gap-1.5">
+                        {selectedFootprintMatch.candidates.map((item, index) => {
+                          const isCurrent =
+                            currentFootprintOrigin === "local" &&
+                            currentFootprintValue === item.name;
+                          const evidence = [item.draPath, item.psmPath]
+                            .filter(Boolean)
+                            .join(" | ");
+                          return (
+                            <Item
+                              key={`${item.nameKey}-${index}`}
+                              variant={isCurrent ? "outline" : "muted"}
+                              size="sm"
+                              className={cn(isCurrent && "ring-1 ring-primary")}
+                            >
+                              <ItemContent className="min-w-0">
+                                <ItemTitle className="line-clamp-none flex w-full flex-wrap items-center gap-1.5 font-mono text-xs">
+                                  <span>{item.name}</span>
+                                  <Badge variant="outline">
+                                    {item.matchKind === "exact"
+                                      ? t("entry.footprint.matchExact")
+                                      : t("entry.footprint.matchAlias")}
+                                  </Badge>
+                                  {item.geometryConfirmed ? (
+                                    <Badge variant="secondary">
+                                      {t("entry.footprint.geometryConfirmed")}
+                                    </Badge>
+                                  ) : null}
+                                  {typeof item.pinCount === "number" ? (
+                                    <span className="font-sans text-muted-foreground">
+                                      {t("entry.footprint.pinCount", {
+                                        count: item.pinCount
+                                      })}
+                                    </span>
+                                  ) : null}
+                                  {isCurrent ? (
+                                    <Badge variant="secondary">
+                                      {t("entry.footprint.adopted")}
+                                    </Badge>
+                                  ) : null}
+                                </ItemTitle>
+                                <ItemDescription className="line-clamp-none break-all text-xs">
+                                  {evidence || "-"}
+                                </ItemDescription>
+                              </ItemContent>
+                              {selectedFootprintMatch.status ===
+                              "needs_confirmation" ? (
+                                <ItemActions>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={
+                                      controlsDisabled || isCurrent || !evidence
+                                    }
+                                    onClick={() =>
+                                      handleAdoptFootprintCandidate(
+                                        selectedRow.key,
+                                        item.name,
+                                        evidence || null
+                                      )
+                                    }
+                                  >
+                                    {isCurrent
+                                      ? t("entry.footprint.adopted")
+                                      : t("entry.footprint.adopt")}
+                                  </Button>
+                                </ItemActions>
+                              ) : null}
+                            </Item>
+                          );
+                        })}
+                      </ItemGroup>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {hasDuplicateMatches(selectedRow.duplicates) ||
                 selectedRow.suggestedSkip ? (
@@ -1625,18 +2641,116 @@ export function CisEntryDialog({
                           ? t("entry.autoCodePlaceholder")
                           : undefined
                       }
-                      badges={
-                        column.name === "物料编码" && selectedRow.materialCodeAuto ? (
-                          <Badge variant="secondary">{t("entry.autoCodeBadge")}</Badge>
-                        ) : column.name === "Schematic_Part" && selectedRow.schematicAuto ? (
-                          <Badge variant="secondary">
-                            {t("entry.autoSchematicBadge")}
-                          </Badge>
-                        ) : null
-                      }
+                      badges={renderFieldBadges(selectedRow, column.name)}
                     />
                   ))}
                 </FieldGroup>
+
+                {datasheetSuggestion ? (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-1.5 border border-border p-3",
+                      SHADCN_ITEM_RADIUS
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium">
+                        {t("entry.autofill.datasheetTitle")}
+                      </span>
+                      {typeof datasheetSuggestion.length === "number" &&
+                      typeof datasheetSuggestion.maxLength === "number" ? (
+                        <Badge variant="outline">
+                          {t("entry.autofill.datasheetLength", {
+                            length: datasheetSuggestion.length,
+                            max: datasheetSuggestion.maxLength
+                          })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="break-words text-xs text-muted-foreground">
+                      {datasheetSuggestion.message}
+                    </p>
+                    {datasheetSuggestion.fieldValue ? (
+                      <code className="break-all font-mono text-xs">
+                        {datasheetSuggestion.fieldValue}
+                      </code>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {visibleDatasheetPlan ? (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-1.5 border border-border p-3",
+                      SHADCN_ITEM_RADIUS
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium">
+                        {t("entry.datasheetPlan.title")}
+                      </span>
+                      <Badge variant={datasheetPlanStatusVariant(visibleDatasheetPlan.status)}>
+                        {t(datasheetPlanStatusLabelKey(visibleDatasheetPlan.status))}
+                      </Badge>
+                      {typeof visibleDatasheetPlan.length === "number" &&
+                      typeof visibleDatasheetPlan.maxLength === "number" ? (
+                        <Badge variant="outline">
+                          {t("entry.autofill.datasheetLength", {
+                            length: visibleDatasheetPlan.length,
+                            max: visibleDatasheetPlan.maxLength
+                          })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="break-words text-xs text-muted-foreground">
+                      {visibleDatasheetPlan.message}
+                    </p>
+                    {visibleDatasheetPlan.fieldValue ? (
+                      <code className="break-all font-mono text-xs">
+                        {visibleDatasheetPlan.fieldValue}
+                      </code>
+                    ) : null}
+                    {isDatasheetPlanManualStatus(visibleDatasheetPlan.status) ? (
+                      <p className="text-xs text-destructive">
+                        {t("entry.datasheetPlan.manualHint")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {fieldSourceEntries.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-sm font-medium">
+                      {t("entry.autofill.sourcesTitle")}
+                    </span>
+                    <ItemGroup className="gap-1.5">
+                      {fieldSourceEntries.map(([fieldName, source]) => (
+                        <Item key={fieldName} variant="muted" size="sm">
+                          <ItemContent className="min-w-0">
+                            <ItemTitle className="line-clamp-none flex w-full flex-wrap items-center gap-1.5 text-xs">
+                              <span className="font-mono">{fieldName}</span>
+                              <Badge variant="outline">
+                                {formatSourceLabel(source, t)}
+                              </Badge>
+                              {source.requiresDatasheetConfirmation ? (
+                                <Badge variant="outline">
+                                  {t("entry.autofill.pendingDatasheet")}
+                                </Badge>
+                              ) : null}
+                            </ItemTitle>
+                            <ItemDescription className="line-clamp-none break-words text-xs">
+                              {source.evidence
+                                ? t("entry.autofill.evidence", {
+                                    value: source.evidence
+                                  })
+                                : formatSourceLabel(source, t)}
+                            </ItemDescription>
+                          </ItemContent>
+                        </Item>
+                      ))}
+                    </ItemGroup>
+                  </div>
+                ) : null}
               </FieldSet>
             ) : rows.length > 0 ? (
               <p className="text-sm text-muted-foreground">{t("entry.noRowSelected")}</p>

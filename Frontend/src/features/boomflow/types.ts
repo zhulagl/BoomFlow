@@ -3988,6 +3988,7 @@ export interface CisColumnMeta {
   columnKey: string;
   enumValues: string[];
   characterSet: string | null;
+  comment: string | null;
 }
 
 export interface CisTableColumnsResponse {
@@ -4016,6 +4017,22 @@ export interface CisTableQueryResponse {
   total: number;
   page: number;
   pageSize: number;
+}
+
+export interface CisExportTablePayload {
+  profileId: string;
+  table: string;
+  search?: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+}
+
+export interface CisExportTableResponse {
+  table: string;
+  charset: string;
+  columns: CisColumnMeta[];
+  rows: CisTableRow[];
+  total: number;
 }
 
 export type CisModelInputKind = "mpn" | "lcsc_code" | "spec_description";
@@ -4098,6 +4115,24 @@ export interface CisRowIssue {
   detail?: string;
 }
 
+export interface CisDatasheetPlan {
+  status: string;
+  fieldValue?: string | null;
+  message: string;
+  length?: number | null;
+  maxLength?: number | null;
+}
+
+export interface CisDatasheetArchiveResult {
+  index: number;
+  clientId?: string | null;
+  status: string;
+  fieldValue?: string | null;
+  message: string;
+  detail?: string | null;
+  targetPath?: string | null;
+}
+
 export interface CisEntryRowResult {
   index: number;
   clientId: string | null;
@@ -4109,6 +4144,7 @@ export interface CisEntryRowResult {
   suggestedSkip: boolean;
   materialCodeSuggested: boolean;
   schematicPartSuggested: boolean;
+  datasheetPlan?: CisDatasheetPlan | null;
 }
 
 export interface CisEntriesPreviewResponse {
@@ -4144,6 +4180,122 @@ export interface CisEntriesCommitResponse {
   insertedCount: number;
   skippedCount: number;
   inserted: CisEntryInsertedRow[];
+  datasheetResults: CisDatasheetArchiveResult[];
+}
+
+export interface CisFootprintConfigPayload {
+  draDirs: string[];
+  psmDirs: string[];
+  includeSubdirs: boolean;
+}
+
+export interface CisAutofillBatchPayload {
+  profileId: string;
+  table: string;
+  classificationId: number;
+  queries: string[];
+  footprintConfig?: CisFootprintConfigPayload | null;
+  runId?: string | null;
+}
+
+export interface CisFootprintCandidate {
+  name: string;
+  nameKey: string;
+  draPath?: string | null;
+  psmPath?: string | null;
+  pinCount?: number | null;
+  geometryConfirmed: boolean;
+  matchKind: string;
+}
+
+export interface CisFootprintMatch {
+  status: string;
+  requestedName: string;
+  generatedName: string;
+  selectedName?: string | null;
+  expectedPinCount?: number | null;
+  candidates: CisFootprintCandidate[];
+  message: string;
+}
+
+export interface CisStorageSettings {
+  nasRoot: string;
+  draDirs: string[];
+  psmDirs: string[];
+  includeSubdirs: boolean;
+}
+
+export interface CisStorageSettingsInfo {
+  settings: CisStorageSettings;
+  defaultNasRoot: string;
+}
+
+export interface CisAutofillFieldSource {
+  field: string;
+  origin: string;
+  basis: string;
+  label: string;
+  evidence?: string | null;
+  requiresDatasheetConfirmation: boolean;
+}
+
+export interface CisAutofillDatasheetSuggestion {
+  fieldValue?: string | null;
+  status: string;
+  message: string;
+  length?: number | null;
+  maxLength?: number | null;
+}
+
+export interface CisAutofillCandidate {
+  candidateId: string;
+  lcscCode: string;
+  mpn: string;
+  manufacturer: string;
+  name: string;
+  packageName: string;
+  description: string;
+  catalogName: string;
+  datasheetUrl?: string | null;
+  productUrl?: string | null;
+  price?: number | null;
+  stock?: number | null;
+  exactMatch: boolean;
+  installMethod?: string | null;
+  fields: Record<string, string>;
+  fieldSources: Record<string, CisAutofillFieldSource>;
+  datasheetSuggestion?: CisAutofillDatasheetSuggestion | null;
+  footprintMatch?: CisFootprintMatch | null;
+  warnings: CisRowIssue[];
+}
+
+export interface CisAutofillRowResult {
+  index: number;
+  input: string;
+  kind: CisModelInputKind | string;
+  status: string;
+  message?: string | null;
+  autoSelectedCandidateId?: string | null;
+  candidates: CisAutofillCandidate[];
+  fields: Record<string, string>;
+  fieldSources: Record<string, CisAutofillFieldSource>;
+  datasheetSuggestion?: CisAutofillDatasheetSuggestion | null;
+  queriedAtUnix?: number | null;
+  warnings: CisRowIssue[];
+}
+
+export interface CisAutofillBatchResponse {
+  table: string;
+  catalogVersion: string;
+  rows: CisAutofillRowResult[];
+}
+
+export interface CisAutofillProgressEvent {
+  runId: string;
+  completed: number;
+  total: number;
+  row: CisAutofillRowResult;
+  done: boolean;
 }
 
 // ── Utility aliases ──

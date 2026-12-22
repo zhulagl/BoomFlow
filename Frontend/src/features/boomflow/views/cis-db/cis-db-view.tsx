@@ -30,9 +30,12 @@ import { formatResolvedError, resolveError } from "@/features/boomflow/utils";
 import { cn } from "@/lib/utils";
 
 import { CisBrowsePanel } from "./browse-panel";
+import { exportCisTableFile } from "./cis-db-export";
+import type { CisExportFormat } from "./cis-db-export";
 import { CisClassificationPanel } from "./classification-panel";
 import { CisEntryDialog } from "./entry-dialog";
 import { CisProfileDialog } from "./profile-dialog";
+import { CisStorageSettingsDialog } from "./storage-settings-dialog";
 
 const SELECTED_PROFILE_STORAGE_KEY = "boomflow.cisDb.selectedProfileId";
 const DEFAULT_PAGE_SIZE = 50;
@@ -65,14 +68,17 @@ export function CisDbView() {
   const [sortBy, setSortBy] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [queryReloadToken, setQueryReloadToken] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const queryRequestRef = useRef(0);
 
   const [connectionInfo, setConnectionInfo] = useState<CisConnectionInfo | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const testRequestRef = useRef(0);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<CisProfileInfo | null>(null);
+  const [storageSettingsOpen, setStorageSettingsOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>("classification");
 
   const selectedProfile = useMemo(
@@ -133,6 +139,8 @@ export function CisDbView() {
       } catch {
         // ignore storage errors
       }
+      testRequestRef.current += 1;
+      setTesting(false);
       setConnectionInfo(null);
       setConnectionError(null);
       setMobileTab("classification");
@@ -191,6 +199,7 @@ export function CisDbView() {
     return () => {
       classificationRequestRef.current += 1;
       queryRequestRef.current += 1;
+      testRequestRef.current += 1;
     };
   }, []);
 
@@ -337,23 +346,57 @@ export function CisDbView() {
     setPage(1);
   }, []);
 
+  const handleExportTable = useCallback(
+    async (format: CisExportFormat) => {
+      if (!selectedProfileId || !selectedTable || exporting) return;
+      setExporting(true);
+      try {
+        const response = await boomflowApi.cisDbExportTable({
+          profileId: selectedProfileId,
+          table: selectedTable,
+          search: appliedSearch || undefined,
+          sortBy: sortBy ?? undefined,
+          sortDir
+        });
+        const result = await exportCisTableFile({ response, format });
+        if (!result.saved) return;
+        toast.success(
+          t("toast.exportSuccess", {
+            count: result.rowCount,
+            file: result.path ?? result.fileName
+          })
+        );
+      } catch (error) {
+        toast.error(formatResolvedError(resolveError(error, "CIS_DB_EXPORT_FAILED")));
+      } finally {
+        setExporting(false);
+      }
+    },
+    [appliedSearch, exporting, selectedProfileId, selectedTable, sortBy, sortDir, t]
+  );
+
   const handleTestConnection = useCallback(async () => {
     if (!selectedProfile) {
       toast.error(t("noProfileSelected"));
       return;
     }
+    const requestId = ++testRequestRef.current;
     setTesting(true);
     setConnectionInfo(null);
     setConnectionError(null);
     try {
       const info = await boomflowApi.cisDbTestConnection({ profileId: selectedProfile.id });
+      if (requestId !== testRequestRef.current) return;
       setConnectionInfo(info);
       toast.success(t("toast.testSuccess"));
     } catch (error) {
+      if (requestId !== testRequestRef.current) return;
       setConnectionError(formatResolvedError(resolveError(error, "CIS_DB_TEST_FAILED")));
       toast.error(t("toast.testFailed"));
     } finally {
-      setTesting(false);
+      if (requestId === testRequestRef.current) {
+        setTesting(false);
+      }
     }
   }, [selectedProfile, t]);
 
@@ -424,6 +467,8 @@ export function CisDbView() {
       canEnter={canOpenEntry}
       entryDisabledReason={entryDisabledReason}
       onOpenEntry={handleOpenEntry}
+      exporting={exporting}
+      onExport={(format) => void handleExportTable(format)}
     />
   );
 
@@ -494,6 +539,19 @@ export function CisDbView() {
               className={testing ? "animate-spin" : undefined}
             />
             {testing ? t("testing") : t("testConnection")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="default"
+            onClick={() => setStorageSettingsOpen(true)}
+          >
+            <IconPlaceholder
+              lucide="SettingsIcon"
+              hugeicons="SettingsIcon"
+              remixicon="RiSettingsLine"
+            />
+            {t("storageSettings.open")}
           </Button>
         </div>
 
@@ -640,6 +698,11 @@ export function CisDbView() {
         onOpenChange={setDialogOpen}
         onSaved={handleProfileSaved}
         onDeleted={handleProfileDeleted}
+      />
+
+      <CisStorageSettingsDialog
+        open={storageSettingsOpen}
+        onOpenChange={setStorageSettingsOpen}
       />
 
       {entryOpen && selectedProfile && selectedClassification && selectedTable ? (
