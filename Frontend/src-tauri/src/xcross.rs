@@ -1526,6 +1526,151 @@ fn effective_new_layer(
     out
 }
 
+const DEFAULT_SOLDERMASK_THICKNESS_MIL: f64 = 0.4;
+
+fn is_solder_mask_layer(layer: &XCrossLayer) -> bool {
+    layer_type_key(layer) == "MASK"
+        || normalize_ascii_upper(&layer.layer_function).contains("SOLDER_MASK")
+}
+
+fn copper_layer_span(layers: &[XCrossLayer]) -> Option<(usize, usize)> {
+    let first = layers
+        .iter()
+        .position(|layer| is_copper_layer_type(&layer_type_key(layer)))?;
+    let last = layers
+        .iter()
+        .rposition(|layer| is_copper_layer_type(&layer_type_key(layer)))?;
+    Some((first, last))
+}
+
+fn outer_solder_mask_index(layers: &[XCrossLayer], top: bool) -> Option<usize> {
+    let (first_copper, last_copper) = copper_layer_span(layers)?;
+    if top {
+        layers[..first_copper]
+            .iter()
+            .rposition(is_solder_mask_layer)
+    } else {
+        layers[last_copper + 1..]
+            .iter()
+            .position(is_solder_mask_layer)
+            .map(|index| last_copper + 1 + index)
+    }
+}
+
+fn core_stackup_layer_count(layers: &[XCrossLayer]) -> usize {
+    let Some((first_copper, last_copper)) = copper_layer_span(layers) else {
+        return layers.len();
+    };
+    layers
+        .iter()
+        .enumerate()
+        .filter(|(index, layer)| {
+            let outer = *index < first_copper || *index > last_copper;
+            !(outer && is_solder_mask_layer(layer))
+        })
+        .count()
+}
+
+fn unique_solder_mask_name(base: &str, used_names: &mut HashSet<String>) -> String {
+    if used_names.insert(base.to_string()) {
+        return base.to_string();
+    }
+    for suffix in 2..1000 {
+        let candidate = format!("{base}_{suffix}");
+        if used_names.insert(candidate.clone()) {
+            return candidate;
+        }
+    }
+    base.to_string()
+}
+
+fn default_solder_mask_layer(name: &str) -> XCrossLayer {
+    XCrossLayer {
+        name: name.to_string(),
+        layer_type: "MASK".to_string(),
+        layer_function: "SOLDER_MASK".to_string(),
+        material: "SOLDERMASK".to_string(),
+        thickness_mil: DEFAULT_SOLDERMASK_THICKNESS_MIL,
+        ..Default::default()
+    }
+}
+
+fn ensure_solder_mask_layers(
+    template: &XCrossTemplate,
+    context: &XCrossBoardContext,
+    warnings: &mut Vec<String>,
+) -> XCrossTemplate {
+    let mut augmented = template.clone();
+    if augmented.layers.is_empty()
+        || core_stackup_layer_count(&augmented.layers)
+            < core_stackup_layer_count(&context.layers)
+    {
+        return augmented;
+    }
+
+    let mut used_names: HashSet<String> = context
+        .layers
+        .iter()
+        .chain(augmented.layers.iter())
+        .map(|layer| layer.name.trim().to_ascii_uppercase())
+        .filter(|name| !name.is_empty())
+        .collect();
+
+    if outer_solder_mask_index(&augmented.layers, true).is_none() {
+        if let Some((first_copper, _)) = copper_layer_span(&augmented.layers) {
+            if let Some(board_index) = outer_solder_mask_index(&context.layers, true) {
+                let existing = context.layers[board_index].clone();
+                let name = existing.name.clone();
+                augmented.layers.insert(first_copper, existing);
+                warnings.push(format!(
+                    "Template has no top solder mask layer; existing board layer '{}' will be preserved.",
+                    if name.is_empty() { "MASK" } else { name.as_str() }
+                ));
+            } else {
+                let name = unique_solder_mask_name("SOLDERMASK_TOP", &mut used_names);
+                augmented
+                    .layers
+                    .insert(first_copper, default_solder_mask_layer(&name));
+                warnings.push(format!(
+                    "No top solder mask layer was found; added default '{}' (MASK, SOLDERMASK, {} mil).",
+                    name,
+                    format_compact(DEFAULT_SOLDERMASK_THICKNESS_MIL)
+                ));
+            }
+        }
+    }
+
+    if outer_solder_mask_index(&augmented.layers, false).is_none() {
+        if let Some((_, last_copper)) = copper_layer_span(&augmented.layers) {
+            let insert_at = last_copper + 1;
+            if let Some(board_index) = outer_solder_mask_index(&context.layers, false) {
+                let existing = context.layers[board_index].clone();
+                let name = existing.name.clone();
+                augmented.layers.insert(insert_at, existing);
+                warnings.push(format!(
+                    "Template has no bottom solder mask layer; existing board layer '{}' will be preserved.",
+                    if name.is_empty() { "MASK" } else { name.as_str() }
+                ));
+            } else {
+                let name = unique_solder_mask_name("SOLDERMASK_BOTTOM", &mut used_names);
+                augmented
+                    .layers
+                    .insert(insert_at, default_solder_mask_layer(&name));
+                warnings.push(format!(
+                    "No bottom solder mask layer was found; added default '{}' (MASK, SOLDERMASK, {} mil).",
+                    name,
+                    format_compact(DEFAULT_SOLDERMASK_THICKNESS_MIL)
+                ));
+            }
+        }
+    }
+
+    for (index, layer) in augmented.layers.iter_mut().enumerate() {
+        layer.position = index as u32;
+    }
+    augmented
+}
+
 fn align_grow_only(
     board: &[XCrossLayer],
     template_layers: &[XCrossLayer],
@@ -1538,40 +1683,16 @@ fn align_grow_only(
                 .to_string(),
         );
     }
-    if n < 2 {
-        return Err(
-            "Template must keep the existing first and last stackup boundary layers.".to_string(),
-        );
-    }
-    let board_first_type = layer_type_key(&board[0]);
-    let template_first_type = layer_type_key(&template_layers[0]);
-    if board_first_type != template_first_type {
-        return Err(format!(
-            "Template first layer must keep type {} (found {}).",
-            board_first_type, template_first_type
-        ));
-    }
-    let board_last_type = layer_type_key(&board[n - 1]);
-    let template_last_type = layer_type_key(&template_layers[m - 1]);
-    if board_last_type != template_last_type {
-        return Err(format!(
-            "Template last layer must keep type {} (found {}).",
-            board_last_type, template_last_type
-        ));
-    }
-
-    let nb = n - 2;
-    let mt = m - 2;
-    let mut dp: Vec<Vec<Option<(i64, Vec<usize>)>>> = vec![vec![None; mt + 1]; nb + 1];
-    for j in 0..=mt {
+    let mut dp: Vec<Vec<Option<(i64, Vec<usize>)>>> = vec![vec![None; m + 1]; n + 1];
+    for j in 0..=m {
         dp[0][j] = Some((0, Vec::new()));
     }
-    for i in 0..=nb {
-        for j in 0..=mt {
+    for i in 0..=n {
+        for j in 0..=m {
             let Some((score, path)) = dp[i][j].clone() else {
                 continue;
             };
-            if j < mt {
+            if j < m {
                 let replace = match &dp[i][j + 1] {
                     None => true,
                     Some((best_score, best_path)) => {
@@ -1582,9 +1703,9 @@ fn align_grow_only(
                     dp[i][j + 1] = Some((score, path.clone()));
                 }
             }
-            if i < nb && j < mt {
-                let board_layer = &board[i + 1];
-                let template_layer = &template_layers[j + 1];
+            if i < n && j < m {
+                let board_layer = &board[i];
+                let template_layer = &template_layers[j];
                 if layer_type_key(board_layer) == layer_type_key(template_layer) {
                     let mut pair_score = 1i64;
                     let board_name = board_layer.name.trim();
@@ -1599,7 +1720,7 @@ fn align_grow_only(
                     }
                     pair_score += (m - (j + 1)) as i64;
                     let mut next_path = path.clone();
-                    next_path.push(j + 1);
+                    next_path.push(j);
                     let next_score = score + pair_score;
                     let replace = match &dp[i + 1][j + 1] {
                         None => true,
@@ -1615,16 +1736,12 @@ fn align_grow_only(
             }
         }
     }
-    let Some((_, middle_path)) = dp[nb][mt].clone() else {
+    let Some((_, mapping)) = dp[n][m].clone() else {
         return Err(
             "Template must keep every existing board layer in order without deleting or changing layer types."
                 .to_string(),
         );
     };
-    let mut mapping = Vec::with_capacity(n);
-    mapping.push(0);
-    mapping.extend(middle_path);
-    mapping.push(m - 1);
     Ok(mapping)
 }
 
@@ -1812,6 +1929,8 @@ fn build_prepared_plan(
 ) -> PreparedPlan {
     let mut blockers: Vec<PlanIssue> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
+    let augmented_template = ensure_solder_mask_layers(template, context, &mut warnings);
+    let template = &augmented_template;
 
     if context.xsection_api_available == Some(false) {
         blockers.push(PlanIssue::new(
@@ -3430,8 +3549,25 @@ mod tests {
         let plan = build_prepared_plan(&template, &context);
         assert!(plan.preview.can_apply, "blockers: {:?}", plan.preview.blockers);
         let _ = fs::remove_dir_all(&temp_dir);
-        assert_eq!(plan.effective_layers[0].width_mil, 6.0);
-        assert_eq!(plan.effective_layers[0].diff_spacing_mil, 0.0);
+        assert_eq!(plan.effective_layers.len(), 6);
+        let top_layer = plan
+            .effective_layers
+            .iter()
+            .find(|layer| layer.name == "TOP")
+            .expect("TOP layer");
+        assert_eq!(top_layer.width_mil, 6.0);
+        assert_eq!(top_layer.diff_spacing_mil, 0.0);
+        assert_eq!(plan.added_flags.iter().filter(|flag| **flag).count(), 2);
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No top solder mask layer was found")));
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No bottom solder mask layer was found")));
         assert!(plan
             .preview
             .warnings
@@ -3661,6 +3797,171 @@ mod tests {
         assert!(skill_list.contains("\"L2\""));
         assert!(skill_list.contains(" nil) (list "));
         assert!(skill_list.contains(" t)"));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn auto_adds_missing_top_and_bottom_solder_mask_layers() {
+        let mut template = prototype_six_layer_template();
+        template.layers.remove(13);
+        template.layers.remove(1);
+        normalize_validate_template(&mut template).expect("valid template without masks");
+        assert_eq!(template.layers.len(), 13);
+
+        let temp_dir = std::env::temp_dir().join(format!("boomflow_xcross_sm_auto_{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let design_path = temp_dir.join("demo.brd");
+        fs::write(&design_path, b"brd").expect("temp brd");
+        let context = two_layer_board_context(&design_path);
+
+        let plan = build_prepared_plan(&template, &context);
+        assert!(
+            plan.preview.can_apply,
+            "blockers: {:?}",
+            plan.preview.blockers
+        );
+        assert_eq!(plan.effective_layers.len(), 15);
+        assert_eq!(plan.added_flags.iter().filter(|flag| **flag).count(), 10);
+        assert_eq!(plan.preview.layers[1].name, "SOLDERMASK_TOP");
+        assert_eq!(plan.preview.layers[1].layer_type, "MASK");
+        assert_eq!(plan.preview.layers[1].status, "added");
+        assert_eq!(plan.preview.layers[13].name, "SOLDERMASK_BOTTOM");
+        assert_eq!(plan.preview.layers[13].layer_type, "MASK");
+        assert_eq!(plan.preview.layers[13].status, "added");
+        assert_eq!(plan.effective_layers[1].layer_function, "SOLDER_MASK");
+        assert_eq!(plan.effective_layers[1].material, "SOLDERMASK");
+        assert_eq!(plan.effective_layers[1].thickness_mil, 0.4);
+        assert_eq!(plan.effective_layers[13].layer_function, "SOLDER_MASK");
+        assert_eq!(plan.effective_layers[13].material, "SOLDERMASK");
+        assert_eq!(plan.effective_layers[13].thickness_mil, 0.4);
+        assert_eq!(plan.preview.total_after_mil, 32.0);
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No top solder mask layer was found")));
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No bottom solder mask layer was found")));
+        let skill_list = build_skill_layer_list(&plan.effective_layers, &plan.added_flags);
+        assert!(skill_list.contains("\"SOLDERMASK_TOP\""));
+        assert!(skill_list.contains("\"SOLDERMASK_BOTTOM\""));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn preserves_existing_board_solder_mask_layers_when_template_omits_them() {
+        let mut template: XCrossTemplate = serde_json::from_value(json!({
+            "schemaVersion": 1,
+            "name": "2L without masks",
+            "layers": [
+                {"name": "", "layerType": "SURFACE", "layerFunction": "SURFACE", "material": "AIR"},
+                {"name": "TOP", "layerType": "CONDUCTOR", "layerFunction": "CONDUCTOR", "material": "COPPER", "thicknessMil": 1.2, "widthMil": 5.0, "etchFactor": 90, "layerId": "1"},
+                {"name": "", "layerType": "DIELECTRIC", "layerFunction": "DIELECTRIC", "material": "FR-4", "thicknessMil": 8.0, "dk": "4.500000", "df": "0.035", "conductivity": "0 mho/cm"},
+                {"name": "BOTTOM", "layerType": "CONDUCTOR", "layerFunction": "CONDUCTOR", "material": "COPPER", "thicknessMil": 1.2, "widthMil": 5.0, "etchFactor": 90, "layerId": "2"},
+                {"name": "", "layerType": "SURFACE", "layerFunction": "SURFACE", "material": "AIR"}
+            ]
+        }))
+        .expect("2L template");
+        normalize_validate_template(&mut template).expect("valid template");
+
+        let temp_dir = std::env::temp_dir().join(format!("boomflow_xcross_sm_keep_{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let design_path = temp_dir.join("demo.brd");
+        fs::write(&design_path, b"brd").expect("temp brd");
+        let mut context = two_layer_board_context(&design_path);
+        context.layers.insert(
+            1,
+            XCrossLayer {
+                name: "BOARD_SM_TOP".to_string(),
+                layer_type: "MASK".to_string(),
+                layer_function: "SOLDER_MASK".to_string(),
+                material: "SOLDERMASK".to_string(),
+                thickness_mil: 0.5,
+                ..Default::default()
+            },
+        );
+        context.layers.insert(
+            context.layers.len() - 1,
+            XCrossLayer {
+                name: "BOARD_SM_BOTTOM".to_string(),
+                layer_type: "MASK".to_string(),
+                layer_function: "SOLDER_MASK".to_string(),
+                material: "SOLDERMASK".to_string(),
+                thickness_mil: 0.6,
+                ..Default::default()
+            },
+        );
+        for (index, layer) in context.layers.iter_mut().enumerate() {
+            layer.position = index as u32;
+        }
+        context.layer_count = 7;
+        context.total_thickness_mil = 11.5;
+
+        let plan = build_prepared_plan(&template, &context);
+        assert!(
+            plan.preview.can_apply,
+            "blockers: {:?}",
+            plan.preview.blockers
+        );
+        assert_eq!(plan.effective_layers.len(), 7);
+        assert_eq!(plan.added_flags.iter().filter(|flag| **flag).count(), 0);
+        assert_eq!(plan.preview.layers[1].name, "BOARD_SM_TOP");
+        assert_eq!(plan.preview.layers[1].status, "unchanged");
+        assert_eq!(plan.preview.layers[5].name, "BOARD_SM_BOTTOM");
+        assert_eq!(plan.preview.layers[5].status, "unchanged");
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("existing board layer 'BOARD_SM_TOP' will be preserved")));
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("existing board layer 'BOARD_SM_BOTTOM' will be preserved")));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn auto_adds_only_the_missing_solder_mask_side() {
+        let mut template = prototype_six_layer_template();
+        template.layers.remove(13);
+        normalize_validate_template(&mut template).expect("valid template with top mask only");
+
+        let temp_dir = std::env::temp_dir().join(format!("boomflow_xcross_sm_one_{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let design_path = temp_dir.join("demo.brd");
+        fs::write(&design_path, b"brd").expect("temp brd");
+        let context = two_layer_board_context(&design_path);
+
+        let plan = build_prepared_plan(&template, &context);
+        assert!(
+            plan.preview.can_apply,
+            "blockers: {:?}",
+            plan.preview.blockers
+        );
+        assert_eq!(plan.effective_layers.len(), 15);
+        let mask_names: Vec<&str> = plan
+            .preview
+            .layers
+            .iter()
+            .filter(|layer| layer.layer_type == "MASK")
+            .map(|layer| layer.name.as_str())
+            .collect();
+        assert_eq!(mask_names, vec!["SOLDERMASK_TOP", "SOLDERMASK_BOTTOM"]);
+        assert!(!plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No top solder mask layer was found")));
+        assert!(plan
+            .preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No bottom solder mask layer was found")));
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
